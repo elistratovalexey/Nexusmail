@@ -12,10 +12,15 @@ MailAddress? senderOf(MimeMessage m) {
 
 String subjectOf(MimeMessage m) => m.decodeSubject() ?? m.envelope?.subject ?? 'Без темы';
 
+
 String dateTextOf(MimeMessage m) {
   final d = m.decodeDate();
-  if (d != null) return d.toString().substring(0, 16);
-  return m.envelope?.date ?? '';
+  if (d != null) {
+    final s = d.toString();
+    return s.length >= 16 ? s.substring(0, 16) : s;
+  }
+  final raw = m.envelope?.date;
+  return raw == null ? '' : raw.toString();
 }
 
 final appVersionProvider = FutureProvider<String>((ref) async {
