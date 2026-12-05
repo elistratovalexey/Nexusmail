@@ -1,15 +1,49 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../providers/mail_providers.dart';
+import 'screens/add_account_screen.dart';
 
-class AdaptiveMailList extends StatelessWidget {
+class AdaptiveMailList extends ConsumerWidget {
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final accounts = ref.watch(accountsProvider);
+    final currentAccount = ref.watch(currentAccountProvider);
     final isWide = MediaQuery.of(context).size.width > 800;
-    
+
+    if (accounts.isEmpty) {
+      return Scaffold(
+        appBar: AppBar(
+          title: Text('NexusMail'),
+          centerTitle: true,
+        ),
+        body: Center(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.mail_outline, size: 80, color: Colors.grey),
+              SizedBox(height: 16),
+              Text('Нет добавленных аккаунтов', style: TextStyle(fontSize: 18, color: Colors.grey)),
+              SizedBox(height: 24),
+              ElevatedButton.icon(
+                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AddAccountScreen())),
+                icon: Icon(Icons.add),
+                label: Text('Добавить аккаунт'),
+                style: ElevatedButton.styleFrom(
+                  padding: EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     if (isWide) {
       return Scaffold(
         body: Row(
           children: [
-            _FoldersPane(width: 260),
+            _FoldersPane(width: 260, accounts: accounts, currentAccount: currentAccount),
             _MailListPane(width: 380),
             Expanded(child: _MailViewPane()),
           ],
@@ -18,9 +52,14 @@ class AdaptiveMailList extends StatelessWidget {
     } else {
       return Scaffold(
         appBar: AppBar(
-          title: Text('NexusMail', style: TextStyle(fontWeight: FontWeight.bold)),
+          title: Text('NexusMail'),
           centerTitle: true,
-          elevation: 0,
+          actions: [
+            IconButton(
+              icon: Icon(Icons.add),
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AddAccountScreen())),
+            ),
+          ],
         ),
         body: _MailListPane(width: MediaQuery.of(context).size.width),
         bottomNavigationBar: NavigationBar(
@@ -37,7 +76,10 @@ class AdaptiveMailList extends StatelessWidget {
 
 class _FoldersPane extends StatelessWidget {
   final double width;
-  const _FoldersPane({required this.width});
+  final List accounts;
+  final currentAccount;
+  
+  const _FoldersPane({required this.width, required this.accounts, required this.currentAccount});
   
   @override
   Widget build(BuildContext context) {
@@ -97,12 +139,14 @@ class _FolderTile extends StatelessWidget {
   }
 }
 
-class _MailListPane extends StatelessWidget {
+class _MailListPane extends ConsumerWidget {
   final double width;
   const _MailListPane({required this.width});
   
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final messagesAsync = ref.watch(messagesProvider);
+    
     return Container(
       width: width,
       decoration: BoxDecoration(
@@ -124,12 +168,27 @@ class _MailListPane extends StatelessWidget {
             ),
           ),
           Expanded(
-            child: ListView(
-              children: [
-                _MailTile(subject: 'Добро пожаловать в NexusMail!', sender: 'Команда NexusMail', time: '10:30', isUnread: true),
-                _MailTile(subject: 'Ваш аккаунт создан', sender: 'GitHub', time: '09:15', isUnread: true),
-                _MailTile(subject: 'Обновление безопасности', sender: 'Google', time: 'Вчера'),
-              ],
+            child: messagesAsync.when(
+              loading: () => Center(child: CircularProgressIndicator()),
+              error: (err, stack) => Center(child: Text('Ошибка: $err')),
+              data: (messages) {
+                if (messages.isEmpty) {
+                  return Center(child: Text('Нет писем'));
+                }
+                return ListView.builder(
+                  itemCount: messages.length,
+                  itemBuilder: (context, index) {
+                    final msg = messages[index];
+                    final envelope = msg.decodeEnvelope();
+                    return _MailTile(
+                      subject: envelope.subject ?? 'Без темы',
+                      sender: envelope.from?.first?.name ?? envelope.from?.first?.email ?? 'Неизвестно',
+                      time: envelope.date?.toString().substring(0, 16) ?? '',
+                      isUnread: !msg.isSeen,
+                    );
+                  },
+                );
+              },
             ),
           ),
         ],
@@ -157,7 +216,7 @@ class _MailTile extends StatelessWidget {
       child: ListTile(
         leading: CircleAvatar(
           backgroundColor: Theme.of(context).colorScheme.primary,
-          child: Text(sender[0], style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+          child: Text(sender.isNotEmpty ? sender[0] : '?', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
         ),
         title: Text(subject, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: isUnread ? FontWeight.bold : FontWeight.normal)),
         subtitle: Text(sender, maxLines: 1, overflow: TextOverflow.ellipsis),
