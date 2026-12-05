@@ -32,11 +32,12 @@ class AdaptiveMailList extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final accounts = ref.watch(accountsProvider);
+    final version = ref.watch(appVersionProvider).asData?.value ?? '';
     final isWide = MediaQuery.of(context).size.width > 800;
 
     if (accounts.isEmpty) {
       return Scaffold(
-        appBar: AppBar(title: const Text('NexusMail'), centerTitle: true),
+        appBar: AppBar(title: Text('NexusMail v$version'), centerTitle: true),
         body: Center(
           child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
             const Icon(Icons.mail_outline, size: 80, color: Colors.grey),
@@ -64,6 +65,16 @@ class AdaptiveMailList extends ConsumerWidget {
 
     if (isWide) {
       return Scaffold(
+        appBar: AppBar(
+          title: Text('NexusMail v$version'),
+          actions: [
+            IconButton(
+              tooltip: 'Обновить',
+              icon: const Icon(Icons.refresh),
+              onPressed: () => ref.read(messagesProvider.notifier).refresh(),
+            ),
+          ],
+        ),
         body: Row(children: const [
           SizedBox(width: 280, child: _Sidebar()),
           _MessagesPane(width: 400),
@@ -74,7 +85,12 @@ class AdaptiveMailList extends ConsumerWidget {
     }
 
     return Scaffold(
-      appBar: AppBar(title: Text(title)),
+      appBar: AppBar(
+        title: Text(title),
+        actions: [
+          Center(child: Padding(padding: const EdgeInsets.only(right: 12), child: Text('v$version', style: const TextStyle(fontSize: 12, color: Colors.grey)))),
+        ],
+      ),
       drawer: const Drawer(child: _Sidebar()),
       body: const _MessagesPane(width: double.infinity),
       floatingActionButton: compose,
@@ -93,7 +109,6 @@ class _Sidebar extends ConsumerWidget {
       ref.read(currentAccountProvider.notifier).state = a;
       ref.read(selectedFolderPathProvider.notifier).state = null;
       ref.invalidate(foldersProvider);
-      ref.invalidate(messagesProvider);
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Ошибка: $e')));
@@ -107,11 +122,11 @@ class _Sidebar extends ConsumerWidget {
     final current = ref.watch(currentAccountProvider);
     final foldersAsync = ref.watch(foldersProvider);
     final selected = ref.watch(selectedFolderPathProvider);
+    final version = ref.watch(appVersionProvider).asData?.value ?? '';
     final isWide = MediaQuery.of(context).size.width > 800;
 
     void openFolder(String p) {
       ref.read(selectedFolderPathProvider.notifier).state = p;
-      ref.invalidate(messagesProvider);
       if (!isWide) Navigator.pop(context);
     }
 
@@ -119,7 +134,7 @@ class _Sidebar extends ConsumerWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Padding(
           padding: const EdgeInsets.all(16),
-          child: Text('NexusMail', style: Theme.of(context).textTheme.titleLarge),
+          child: Text('NexusMail v$version', style: Theme.of(context).textTheme.titleLarge),
         ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -153,7 +168,6 @@ class _Sidebar extends ConsumerWidget {
                     await ref.read(mailServiceProvider).disconnect();
                     ref.read(currentAccountProvider.notifier).state = null;
                     ref.invalidate(foldersProvider);
-                    ref.invalidate(messagesProvider);
                   },
           ),
         ]),
@@ -191,9 +205,72 @@ class _MessagesPane extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final async = ref.watch(messagesProvider);
+    final state = ref.watch(messagesProvider);
     final visible = ref.watch(visibleMessagesProvider);
     final folder = ref.watch(selectedFolderPathProvider);
+    final notifier = ref.read(messagesProvider.notifier);
+
+    Widget content;
+    if (state.loading && state.items.isEmpty) {
+      content = const Center(child: CircularProgressIndicator());
+    } else if (state.error != null && state.items.isEmpty) {
+      content = Center(
+        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Text('Ошибка: ${state.error}', textAlign: TextAlign.center),
+          const SizedBox(height: 12),
+          ElevatedButton(onPressed: notifier.refresh, child: const Text('Повторить')),
+        ]),
+      );
+    } else if (visible.isEmpty) {
+      content = const Center(child: Text('Ничего не найдено'));
+    } else {
+      content = NotificationListener<ScrollNotification>(
+        onNotification: (n) {
+          if (n.metrics.pixels >= n.metrics.maxScrollExtent - 300) {
+            notifier.loadMore();
+          }
+          return false;
+        },
+        child: RefreshIndicator(
+          onRefresh: notifier.refresh,
+          child: ListView.builder(
+            itemCount: visible.length + (state.hasMore ? 1 : 0),
+            itemBuilder: (context, i) {
+              if (i >= visible.length) {
+                return Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: state.loadingMore
+                      ? const Center(child: CircularProgressIndicator())
+                      : Center(
+                          child: TextButton.icon(
+                            onPressed: notifier.loadMore,
+                            icon: const Icon(Icons.expand_more),
+                            label: const Text('Загрузить ещё'),
+                          ),
+                        ),
+                );
+              }
+              final msg = visible[i];
+              final from = senderOf(msg);
+              final label = from?.personalName ?? from?.email ?? '?';
+              return ListTile(
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => MessageViewScreen(message: msg, folderPath: folder)),
+                ),
+                leading: CircleAvatar(child: Text(label.isNotEmpty ? label[0] : '?')),
+                title: Text(subjectOf(msg),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontWeight: msg.isSeen ? FontWeight.normal : FontWeight.bold)),
+                subtitle: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+                trailing: Text(dateTextOf(msg), style: const TextStyle(fontSize: 11, color: Colors.grey)),
+              );
+            },
+          ),
+        ),
+      );
+    }
 
     return SizedBox(
       width: width,
@@ -202,7 +279,7 @@ class _MessagesPane extends ConsumerWidget {
           padding: const EdgeInsets.all(12),
           child: TextField(
             decoration: InputDecoration(
-              hintText: 'Поиск писем...',
+              hintText: 'Поиск по загруженным...',
               prefixIcon: const Icon(Icons.search),
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
               filled: true,
@@ -210,44 +287,14 @@ class _MessagesPane extends ConsumerWidget {
             onChanged: (v) => ref.read(searchQueryProvider.notifier).state = v,
           ),
         ),
-        Expanded(
-          child: async.when(
-            loading: () => const Center(child: CircularProgressIndicator()),
-            error: (e, s) => Center(child: Text('Ошибка: $e')),
-            data: (_) {
-              if (visible.isEmpty) return const Center(child: Text('Ничего не найдено'));
-              return RefreshIndicator(
-                onRefresh: () async {
-                  ref.invalidate(messagesProvider);
-                  await ref.read(messagesProvider.future);
-                },
-                child: ListView.builder(
-                  itemCount: visible.length,
-                  itemBuilder: (context, i) {
-                    final msg = visible[i];
-                    final from = msg.from?.first;
-                    final date = msg.decodeDate();
-                    final label = from?.personalName ?? from?.email ?? '?';
-                    return ListTile(
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => MessageViewScreen(message: msg, folderPath: folder)),
-                      ),
-                      leading: CircleAvatar(child: Text(label.isNotEmpty ? label[0] : '?')),
-                      title: Text(msg.decodeSubject() ?? 'Без темы',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontWeight: msg.isSeen ? FontWeight.normal : FontWeight.bold)),
-                      subtitle: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
-                      trailing: Text(date != null ? date.toString().substring(0, 16) : '',
-                          style: const TextStyle(fontSize: 11, color: Colors.grey)),
-                    );
-                  },
-                ),
-              );
-            },
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Text('Загружено писем: ${state.items.length}', style: const TextStyle(fontSize: 12, color: Colors.grey)),
           ),
         ),
+        Expanded(child: content),
       ]),
     );
   }
