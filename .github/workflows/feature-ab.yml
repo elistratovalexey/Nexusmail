@@ -1,0 +1,525 @@
+name: Feature A and B
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  feat:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Add shared_preferences dependency
+        run: |
+          if ! grep -q "shared_preferences:" pubspec.yaml; then
+            sed -i '/cupertino_icons:/a\  shared_preferences: ^2.2.2' pubspec.yaml
+          fi
+
+      - name: Write storage service
+        run: |
+          mkdir -p lib/services
+          cat > lib/services/storage_service.dart << 'DART'
+          import 'dart:convert';
+          import 'package:shared_preferences/shared_preferences.dart';
+          import '../models/account.dart';
+
+          class StorageService {
+            static const _key = 'nexusmail_accounts';
+
+            static Future<List<NexusMailAccount>> loadAccounts() async {
+              final prefs = await SharedPreferences.getInstance();
+              final raw = prefs.getString(_key);
+              if (raw == null || raw.isEmpty) return [];
+              try {
+                final list = jsonDecode(raw) as List;
+                return list
+                    .map((e) => NexusMailAccount.fromJson(Map<String, dynamic>.from(e as Map)))
+                    .toList();
+              } catch (_) {
+                return [];
+              }
+            }
+
+            static Future<void> saveAccounts(List<NexusMailAccount> accounts) async {
+              final prefs = await SharedPreferences.getInstance();
+              await prefs.setString(_key, jsonEncode(accounts.map((a) => a.toJson()).toList()));
+            }
+          }
+          DART
+
+      - name: Write mail service (add full-message fetch)
+        run: |
+          cat > lib/services/mail_service.dart << 'DART'
+          import 'package:enough_mail/enough_mail.dart';
+          import '../models/account.dart';
+
+          class MailService {
+            MailClient? _client;
+            NexusMailAccount? _currentAccount;
+
+            bool get isConnected => _client?.isConnected ?? false;
+
+            Future<void> connect(NexusMailAccount account) async {
+              _currentAccount = account;
+              final socket = account.useSSL ? SocketType.ssl : SocketType.starttls;
+              final mailAccount = MailAccount.fromManualSettings(
+                name: account.name,
+                email: account.email,
+                incomingHost: account.imapHost,
+                outgoingHost: account.smtpHost,
+                password: account.password,
+                userName: account.name,
+                loginName: account.username,
+                incomingPort: account.imapPort,
+                outgoingPort: account.smtpPort,
+                incomingSocketType: socket,
+                outgoingSocketType: socket,
+              );
+              _client = MailClient(mailAccount, isLogEnabled: false);
+              await _client!.connect();
+            }
+
+            Future<List<Mailbox>> fetchFolders() async {
+              if (!isConnected) throw Exception('Not connected');
+              return _client!.listMailboxes();
+            }
+
+            Future<List<MimeMessage>> fetchMessages({int count = 30}) async {
+              if (!isConnected) throw Exception('Not connected');
+              return _client!.fetchMessages(count: count);
+            }
+
+            Future<MimeMessage> fetchFullMessage(MimeMessage message) async {
+              if (!isConnected) throw Exception('Not connected');
+              return _client!.fetchMessageContents(message);
+            }
+
+            Future<void> sendEmail({required String to, required String subject, required String body}) async {
+              if (!isConnected || _currentAccount == null) throw Exception('Not connected');
+              final builder = MessageBuilder()
+                ..from = [MailAddress(_currentAccount!.name, _currentAccount!.email)]
+                ..to = [MailAddress('', to)]
+                ..subject = subject
+                ..text = body;
+              await _client!.sendMessageBuilder(builder);
+            }
+
+            Future<void> disconnect() async {
+              await _client?.disconnect();
+              _client = null;
+              _currentAccount = null;
+            }
+          }
+          DART
+
+      - name: Write providers (persist accounts)
+        run: |
+          mkdir -p lib/providers
+          cat > lib/providers/mail_providers.dart << 'DART'
+          import 'package:flutter_riverpod/flutter_riverpod.dart';
+          import 'package:enough_mail/enough_mail.dart';
+          import '../services/mail_service.dart';
+          import '../services/storage_service.dart';
+          import '../models/account.dart';
+
+          final mailServiceProvider = Provider<MailService>((ref) => MailService());
+
+          final accountsProvider =
+              StateNotifierProvider<AccountsNotifier, List<NexusMailAccount>>((ref) => AccountsNotifier());
+
+          final currentAccountProvider = StateProvider<NexusMailAccount?>((ref) => null);
+
+          final foldersProvider = FutureProvider<List<Mailbox>>((ref) async {
+            final account = ref.watch(currentAccountProvider);
+            final service = ref.watch(mailServiceProvider);
+            if (account == null || !service.isConnected) return [];
+            return service.fetchFolders();
+          });
+
+          final messagesProvider = FutureProvider<List<MimeMessage>>((ref) async {
+            final account = ref.watch(currentAccountProvider);
+            final service = ref.watch(mailServiceProvider);
+            if (account == null || !service.isConnected) return [];
+            return service.fetchMessages(count: 30);
+          });
+
+          class AccountsNotifier extends StateNotifier<List<NexusMailAccount>> {
+            AccountsNotifier([List<NexusMailAccount>? initial]) : super(initial ?? []);
+
+            void addAccount(NexusMailAccount a) {
+              state = [...state, a];
+              StorageService.saveAccounts(state);
+            }
+
+            void removeAccount(String id) {
+              state = state.where((e) => e.id != id).toList();
+              StorageService.saveAccounts(state);
+            }
+          }
+          DART
+
+      - name: Write message view screen
+        run: |
+          mkdir -p lib/ui/screens
+          cat > lib/ui/screens/message_view_screen.dart << 'DART'
+          import 'package:flutter/material.dart';
+          import 'package:flutter_riverpod/flutter_riverpod.dart';
+          import 'package:enough_mail/enough_mail.dart';
+          import '../../providers/mail_providers.dart';
+
+          class MessageViewScreen extends ConsumerStatefulWidget {
+            final MimeMessage message;
+            const MessageViewScreen({super.key, required this.message});
+            @override
+            ConsumerState<MessageViewScreen> createState() => _MessageViewScreenState();
+          }
+
+          class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
+            late Future<MimeMessage> _full;
+            @override
+            void initState() {
+              super.initState();
+              _full = ref.read(mailServiceProvider).fetchFullMessage(widget.message);
+            }
+
+            @override
+            Widget build(BuildContext context) {
+              final m = widget.message;
+              final from = m.from?.first;
+              return Scaffold(
+                appBar: AppBar(title: Text(m.decodeSubject() ?? 'Без темы')),
+                body: FutureBuilder<MimeMessage>(
+                  future: _full,
+                  builder: (context, snap) {
+                    if (snap.connectionState != ConnectionState.done) {
+                      return const Center(child: CircularProgressIndicator());
+                    }
+                    if (snap.hasError) return Center(child: Text('Ошибка: ${snap.error}'));
+                    final msg = snap.data!;
+                    final body = msg.decodeTextPlainPart() ?? msg.decodeTextHtmlPart() ?? '(пустое письмо)';
+                    return SingleChildScrollView(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(m.decodeSubject() ?? 'Без темы', style: Theme.of(context).textTheme.headlineSmall),
+                        const SizedBox(height: 8),
+                        Text('От: ${from?.personalName ?? ''} <${from?.email ?? ''}>'),
+                        Text('Дата: ${m.decodeDate() ?? ''}'),
+                        const Divider(height: 24),
+                        SelectableText(body),
+                      ]),
+                    );
+                  },
+                ),
+              );
+            }
+          }
+          DART
+
+      - name: Write compose screen
+        run: |
+          cat > lib/ui/screens/compose_screen.dart << 'DART'
+          import 'package:flutter/material.dart';
+          import 'package:flutter_riverpod/flutter_riverpod.dart';
+          import '../../providers/mail_providers.dart';
+
+          class ComposeScreen extends ConsumerStatefulWidget {
+            const ComposeScreen({super.key});
+            @override
+            ConsumerState<ComposeScreen> createState() => _ComposeScreenState();
+          }
+
+          class _ComposeScreenState extends ConsumerState<ComposeScreen> {
+            final _to = TextEditingController();
+            final _subject = TextEditingController();
+            final _body = TextEditingController();
+            bool _sending = false;
+
+            Future<void> _send() async {
+              if (_to.text.trim().isEmpty) {
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Укажите получателя')));
+                return;
+              }
+              setState(() => _sending = true);
+              try {
+                await ref.read(mailServiceProvider).sendEmail(to: _to.text.trim(), subject: _subject.text, body: _body.text);
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Письмо отправлено')));
+                  Navigator.pop(context);
+                }
+              } catch (e) {
+                if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Ошибка: $e')));
+              } finally {
+                if (mounted) setState(() => _sending = false);
+              }
+            }
+
+            @override
+            Widget build(BuildContext context) {
+              return Scaffold(
+                appBar: AppBar(
+                  title: const Text('Новое письмо'),
+                  actions: [
+                    IconButton(
+                      icon: _sending
+                          ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                          : const Icon(Icons.send),
+                      onPressed: _sending ? null : _send,
+                    ),
+                  ],
+                ),
+                body: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(children: [
+                    TextField(controller: _to, decoration: const InputDecoration(labelText: 'Кому', border: OutlineInputBorder())),
+                    const SizedBox(height: 12),
+                    TextField(controller: _subject, decoration: const InputDecoration(labelText: 'Тема', border: OutlineInputBorder())),
+                    const SizedBox(height: 12),
+                    Expanded(
+                      child: TextField(
+                        controller: _body,
+                        maxLines: null,
+                        expands: true,
+                        textAlignVertical: TextAlignVertical.top,
+                        decoration: const InputDecoration(labelText: 'Текст письма', border: OutlineInputBorder(), alignLabelWithHint: true),
+                      ),
+                    ),
+                  ]),
+                ),
+              );
+            }
+
+            @override
+            void dispose() {
+              _to.dispose();
+              _subject.dispose();
+              _body.dispose();
+              super.dispose();
+            }
+          }
+          DART
+
+      - name: Write mail list view (tap + compose + refresh)
+        run: |
+          mkdir -p lib/ui
+          cat > lib/ui/mail_list_view.dart << 'DART'
+          import 'package:flutter/material.dart';
+          import 'package:flutter_riverpod/flutter_riverpod.dart';
+          import '../providers/mail_providers.dart';
+          import 'screens/add_account_screen.dart';
+          import 'screens/message_view_screen.dart';
+          import 'screens/compose_screen.dart';
+
+          class AdaptiveMailList extends ConsumerWidget {
+            const AdaptiveMailList({super.key});
+
+            @override
+            Widget build(BuildContext context, WidgetRef ref) {
+              final accounts = ref.watch(accountsProvider);
+              final isWide = MediaQuery.of(context).size.width > 800;
+
+              if (accounts.isEmpty) {
+                return Scaffold(
+                  appBar: AppBar(title: const Text('NexusMail'), centerTitle: true),
+                  body: Center(
+                    child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                      const Icon(Icons.mail_outline, size: 80, color: Colors.grey),
+                      const SizedBox(height: 16),
+                      const Text('Нет добавленных аккаунтов', style: TextStyle(fontSize: 18, color: Colors.grey)),
+                      const SizedBox(height: 24),
+                      ElevatedButton.icon(
+                        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AddAccountScreen())),
+                        icon: const Icon(Icons.add),
+                        label: const Text('Добавить аккаунт'),
+                      ),
+                    ]),
+                  ),
+                );
+              }
+
+              final listPane = _MailListPane(width: isWide ? 380 : double.infinity);
+
+              if (isWide) {
+                return Scaffold(
+                  body: Row(children: [const _FoldersPane(width: 260), listPane, const Expanded(child: _MailViewPane())]),
+                  floatingActionButton: FloatingActionButton.extended(
+                    onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ComposeScreen())),
+                    icon: const Icon(Icons.edit),
+                    label: const Text('Написать'),
+                  ),
+                );
+              }
+              return Scaffold(
+                appBar: AppBar(
+                  title: const Text('NexusMail'),
+                  centerTitle: true,
+                  actions: [IconButton(icon: const Icon(Icons.add), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AddAccountScreen())))],
+                ),
+                body: listPane,
+                floatingActionButton: FloatingActionButton.extended(
+                  onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ComposeScreen())),
+                  icon: const Icon(Icons.edit),
+                  label: const Text('Написать'),
+                ),
+                bottomNavigationBar: NavigationBar(destinations: const [
+                  NavigationDestination(icon: Icon(Icons.inbox_outlined), selectedIcon: Icon(Icons.inbox), label: 'Входящие'),
+                  NavigationDestination(icon: Icon(Icons.send_outlined), selectedIcon: Icon(Icons.send), label: 'Отправленные'),
+                  NavigationDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings), label: 'Настройки'),
+                ]),
+              );
+            }
+          }
+
+          class _FoldersPane extends StatelessWidget {
+            final double width;
+            const _FoldersPane({required this.width});
+            @override
+            Widget build(BuildContext context) {
+              return Container(
+                width: width,
+                decoration: BoxDecoration(color: Theme.of(context).colorScheme.surface, border: Border(right: BorderSide(color: Theme.of(context).dividerColor))),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: const [
+                  Padding(padding: EdgeInsets.all(20), child: Text('Папки', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
+                  _FolderTile(icon: Icons.inbox, label: 'Входящие', isSelected: true),
+                  _FolderTile(icon: Icons.send, label: 'Отправленные'),
+                  _FolderTile(icon: Icons.drafts, label: 'Черновики'),
+                  _FolderTile(icon: Icons.delete, label: 'Корзина'),
+                ]),
+              );
+            }
+          }
+
+          class _FolderTile extends StatelessWidget {
+            final IconData icon;
+            final String label;
+            final bool isSelected;
+            const _FolderTile({required this.icon, required this.label, this.isSelected = false});
+            @override
+            Widget build(BuildContext context) {
+              return Container(
+                margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                decoration: BoxDecoration(color: isSelected ? Theme.of(context).colorScheme.primaryContainer : Colors.transparent, borderRadius: BorderRadius.circular(12)),
+                child: ListTile(
+                  leading: Icon(icon, color: isSelected ? Theme.of(context).colorScheme.primary : Colors.grey),
+                  title: Text(label, style: TextStyle(fontWeight: isSelected ? FontWeight.bold : FontWeight.normal)),
+                ),
+              );
+            }
+          }
+
+          class _MailListPane extends ConsumerWidget {
+            final double width;
+            const _MailListPane({required this.width});
+            @override
+            Widget build(BuildContext context, WidgetRef ref) {
+              final messagesAsync = ref.watch(messagesProvider);
+              return SizedBox(
+                width: width,
+                child: Column(children: [
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: TextField(decoration: InputDecoration(hintText: 'Поиск писем...', prefixIcon: const Icon(Icons.search), border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)), filled: true)),
+                  ),
+                  Expanded(
+                    child: messagesAsync.when(
+                      loading: () => const Center(child: CircularProgressIndicator()),
+                      error: (e, s) => Center(child: Text('Ошибка: $e')),
+                      data: (messages) {
+                        if (messages.isEmpty) return const Center(child: Text('Нет писем'));
+                        return RefreshIndicator(
+                          onRefresh: () async => ref.invalidate(messagesProvider),
+                          child: ListView.builder(
+                            itemCount: messages.length,
+                            itemBuilder: (context, i) {
+                              final msg = messages[i];
+                              final from = msg.from?.first;
+                              final date = msg.decodeDate();
+                              final label = from?.personalName ?? from?.email ?? '?';
+                              return ListTile(
+                                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => MessageViewScreen(message: msg))),
+                                leading: CircleAvatar(child: Text(label.isNotEmpty ? label[0] : '?')),
+                                title: Text(msg.decodeSubject() ?? 'Без темы', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: msg.isSeen ? FontWeight.normal : FontWeight.bold)),
+                                subtitle: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+                                trailing: Text(date != null ? date.toString().substring(0, 16) : '', style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                              );
+                            },
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ]),
+              );
+            }
+          }
+
+          class _MailViewPane extends StatelessWidget {
+            const _MailViewPane();
+            @override
+            Widget build(BuildContext context) {
+              return const Center(child: Text('Выберите письмо для просмотра', style: TextStyle(color: Colors.grey)));
+            }
+          }
+          DART
+
+      - name: Write main.dart (load saved accounts + autoconnect)
+        run: |
+          cat > lib/main.dart << 'DART'
+          import 'package:flutter/material.dart';
+          import 'package:flutter_riverpod/flutter_riverpod.dart';
+          import 'models/account.dart';
+          import 'providers/mail_providers.dart';
+          import 'services/mail_service.dart';
+          import 'services/storage_service.dart';
+          import 'ui/mail_list_view.dart';
+
+          Future<void> main() async {
+            WidgetsFlutterBinding.ensureInitialized();
+            final accounts = await StorageService.loadAccounts();
+            final service = MailService();
+            NexusMailAccount? current;
+            if (accounts.isNotEmpty) {
+              try {
+                await service.connect(accounts.first);
+                current = accounts.first;
+              } catch (_) {
+                current = null;
+              }
+            }
+            runApp(ProviderScope(
+              overrides: [
+                mailServiceProvider.overrideWithValue(service),
+                accountsProvider.overrideWith((ref) => AccountsNotifier(accounts)),
+                currentAccountProvider.overrideWith((ref) => current),
+              ],
+              child: const NexusMailApp(),
+            ));
+          }
+
+          class NexusMailApp extends StatelessWidget {
+            const NexusMailApp({super.key});
+            @override
+            Widget build(BuildContext context) {
+              return MaterialApp(
+                title: 'NexusMail',
+                debugShowCheckedModeBanner: false,
+                theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: Colors.blue), useMaterial3: true),
+                darkTheme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: Colors.blue, brightness: Brightness.dark), useMaterial3: true),
+                themeMode: ThemeMode.system,
+                home: const AdaptiveMailList(),
+              );
+            }
+          }
+          DART
+
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "feat: A просмотр/отправка писем + B сохранение аккаунтов" || echo "nothing to commit"
+          git pull --rebase origin main
+          git push origin main
