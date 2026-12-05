@@ -1,44 +1,121 @@
 import 'package:enough_mail/enough_mail.dart';
+import '../models/account.dart';
 
 class MailService {
   ImapClient? _imapClient;
+  SmtpClient? _smtpClient;
+  MailAccount? _currentAccount;
 
-  // Подключение к серверу
-  Future<void> connect(String host, int port, String username, String password, {bool isSecure = true}) async {
-    _imapClient = ImapClient(highLogLevel: LogLevel.warning, logName: 'NexusMail');
-    
-    await _imapClient!.connect(host, port, isSecure: isSecure);
-    await _imapClient!.login(username, password);
-    print('✅ Успешное подключение к IMAP: $host');
-  }
+  bool get isConnected => _imapClient != null && _imapClient!.isConnected;
 
-  // Получение списка писем из INBOX
-  Future<List<Message>> fetchInbox() async {
-    if (_imapClient == null) throw Exception('IMAP клиент не подключен');
-
-    final mailbox = await _imapClient!.selectMailbox(MailboxName.inbox);
-    final totalMessages = mailbox.existsMessages ?? 0;
-    
-    if (totalMessages == 0) return [];
-
-    // Берем последние 20 писем, но не меньше 1
-    final start = totalMessages > 20 ? totalMessages - 19 : 1;
-    final sequence = MessageSequence.fromRange(start, totalMessages);
-    
-    final fetchResult = await _imapClient!.fetchMessages(
-      sequence, 
-      [FetchMacro.full], 
-      items: [FetchItem.envelope, FetchItem.rfc822Size, FetchItem.flags],
+  // Подключение к IMAP
+  Future<void> connectImap(MailAccount account) async {
+    _currentAccount = account;
+    _imapClient = ImapClient(
+      highLogLevel: LogLevel.warning,
+      logName: 'NexusMail-IMAP',
     );
-    
-    return fetchResult.messages;
+
+    try {
+      await _imapClient!.connect(
+        account.imapHost,
+        account.imapPort,
+        isSecure: account.useSSL,
+      );
+      await _imapClient!.login(account.username, account.password);
+      print('✅ Подключено к IMAP: ${account.imapHost}');
+    } catch (e) {
+      print('❌ Ошибка IMAP: $e');
+      rethrow;
+    }
   }
 
-  // Безопасное отключение
-  Future<void> disconnect() async {
-    if (_imapClient != null) {
-      await _imapClient!.logout();
-      _imapClient = null;
+  // Получение списка папок
+  Future<List<Mailbox>> fetchFolders() async {
+    if (!isConnected) throw Exception('Не подключено к IMAP');
+
+    try {
+      final folders = await _imapClient!.listMailboxes();
+      return folders;
+    } catch (e) {
+      print('❌ Ошибка получения папок: $e');
+      rethrow;
     }
+  }
+
+  // Получение писем из папки
+  Future<List<Message>> fetchMessages({
+    String folderName = 'INBOX',
+    int limit = 50,
+  }) async {
+    if (!isConnected) throw Exception('Не подключено к IMAP');
+
+    try {
+      final mailbox = await _imapClient!.selectMailbox(MailboxName(folderName));
+      final totalMessages = mailbox.existsMessages ?? 0;
+
+      if (totalMessages == 0) return [];
+
+      final start = totalMessages > limit ? totalMessages - limit + 1 : 1;
+      final sequence = MessageSequence.fromRange(start, totalMessages);
+
+      final fetchResult = await _imapClient!.fetchMessages(
+        sequence,
+        [FetchMacro.full],
+        items: [
+          FetchItem.envelope,
+          FetchItem.rfc822Size,
+          FetchItem.flags,
+          FetchItem.bodyStructure,
+        ],
+      );
+
+      return fetchResult.messages;
+    } catch (e) {
+      print('❌ Ошибка получения писем: $e');
+      rethrow;
+    }
+  }
+
+  // Отправка письма через SMTP
+  Future<void> sendEmail({
+    required String to,
+    required String subject,
+    required String body,
+  }) async {
+    if (_currentAccount == null) throw Exception('Аккаунт не выбран');
+
+    _smtpClient = SmtpClient('NexusMail');
+
+    try {
+      await _smtpClient!.connect(
+        _currentAccount!.smtpHost,
+        _currentAccount!.smtpPort,
+        isSecure: _currentAccount!.useSSL,
+      );
+
+      final message = MimeMessage()
+        ..from = [MailAddress(_currentAccount!.name, _currentAccount!.email)]
+        ..recipients = [MailAddress('', to)]
+        ..subject = subject
+        ..text = body;
+
+      await _smtpClient!.sendEmail(message);
+      await _smtpClient!.quit();
+      
+      print('✅ Письмо отправлено на $to');
+    } catch (e) {
+      print('❌ Ошибка отправки: $e');
+      rethrow;
+    }
+  }
+
+  // Отключение
+  Future<void> disconnect() async {
+    await _imapClient?.logout();
+    await _smtpClient?.quit();
+    _imapClient = null;
+    _smtpClient = null;
+    _currentAccount = null;
   }
 }
