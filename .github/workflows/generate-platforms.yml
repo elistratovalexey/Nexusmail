@@ -1,0 +1,42 @@
+name: Generate platform folders
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Backup lib и pubspec
+        run: |
+          mkdir -p /tmp/backup
+          cp -r lib /tmp/backup/lib
+          cp pubspec.yaml /tmp/backup/pubspec.yaml
+
+      - name: Generate android и windows
+        run: flutter create --project-name nexusmail --org com.nexusmail --platforms=android,windows .
+
+      - name: Restore lib и pubspec
+        run: |
+          cp -r /tmp/backup/lib/. lib/
+          cp /tmp/backup/pubspec.yaml pubspec.yaml
+
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "chore: сгенерированы платформенные папки android и windows" || echo "Нечего коммитить"
+          git push
