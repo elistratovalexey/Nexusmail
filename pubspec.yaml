@@ -12,6 +12,7 @@ dependencies:
   enough_mail: ^2.1.0
   flutter_riverpod: ^2.4.0
   cupertino_icons: ^1.0.6
+  shared_preferences: ^2.2.2
 
 dev_dependencies:
   flutter_test:

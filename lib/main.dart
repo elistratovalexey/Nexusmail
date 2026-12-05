@@ -1,9 +1,32 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'models/account.dart';
+import 'providers/mail_providers.dart';
+import 'services/mail_service.dart';
+import 'services/storage_service.dart';
 import 'ui/mail_list_view.dart';
 
-void main() {
-  runApp(const ProviderScope(child: NexusMailApp()));
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final accounts = await StorageService.loadAccounts();
+  final service = MailService();
+  NexusMailAccount? current;
+  if (accounts.isNotEmpty) {
+    try {
+      await service.connect(accounts.first);
+      current = accounts.first;
+    } catch (_) {
+      current = null;
+    }
+  }
+  runApp(ProviderScope(
+    overrides: [
+      mailServiceProvider.overrideWithValue(service),
+      accountsProvider.overrideWith((ref) => AccountsNotifier(accounts)),
+      currentAccountProvider.overrideWith((ref) => current),
+    ],
+    child: const NexusMailApp(),
+  ));
 }
 
 class NexusMailApp extends StatelessWidget {

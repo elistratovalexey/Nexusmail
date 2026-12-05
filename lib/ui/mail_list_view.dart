@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/mail_providers.dart';
 import 'screens/add_account_screen.dart';
+import 'screens/message_view_screen.dart';
+import 'screens/compose_screen.dart';
 
 class AdaptiveMailList extends ConsumerWidget {
   const AdaptiveMailList({super.key});
@@ -15,27 +17,31 @@ class AdaptiveMailList extends ConsumerWidget {
       return Scaffold(
         appBar: AppBar(title: const Text('NexusMail'), centerTitle: true),
         body: Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const Icon(Icons.mail_outline, size: 80, color: Colors.grey),
-              const SizedBox(height: 16),
-              const Text('Нет добавленных аккаунтов', style: TextStyle(fontSize: 18, color: Colors.grey)),
-              const SizedBox(height: 24),
-              ElevatedButton.icon(
-                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AddAccountScreen())),
-                icon: const Icon(Icons.add),
-                label: const Text('Добавить аккаунт'),
-              ),
-            ],
-          ),
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+            const Icon(Icons.mail_outline, size: 80, color: Colors.grey),
+            const SizedBox(height: 16),
+            const Text('Нет добавленных аккаунтов', style: TextStyle(fontSize: 18, color: Colors.grey)),
+            const SizedBox(height: 24),
+            ElevatedButton.icon(
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AddAccountScreen())),
+              icon: const Icon(Icons.add),
+              label: const Text('Добавить аккаунт'),
+            ),
+          ]),
         ),
       );
     }
 
+    final listPane = _MailListPane(width: isWide ? 380 : double.infinity);
+
     if (isWide) {
-      return const Scaffold(
-        body: Row(children: [_FoldersPane(width: 260), _MailListPane(width: 380), Expanded(child: _MailViewPane())]),
+      return Scaffold(
+        body: Row(children: [const _FoldersPane(width: 260), listPane, const Expanded(child: _MailViewPane())]),
+        floatingActionButton: FloatingActionButton.extended(
+          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ComposeScreen())),
+          icon: const Icon(Icons.edit),
+          label: const Text('Написать'),
+        ),
       );
     }
     return Scaffold(
@@ -44,7 +50,12 @@ class AdaptiveMailList extends ConsumerWidget {
         centerTitle: true,
         actions: [IconButton(icon: const Icon(Icons.add), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AddAccountScreen())))],
       ),
-      body: const _MailListPane(width: double.infinity),
+      body: listPane,
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ComposeScreen())),
+        icon: const Icon(Icons.edit),
+        label: const Text('Написать'),
+      ),
       bottomNavigationBar: NavigationBar(destinations: const [
         NavigationDestination(icon: Icon(Icons.inbox_outlined), selectedIcon: Icon(Icons.inbox), label: 'Входящие'),
         NavigationDestination(icon: Icon(Icons.send_outlined), selectedIcon: Icon(Icons.send), label: 'Отправленные'),
@@ -110,19 +121,24 @@ class _MailListPane extends ConsumerWidget {
             error: (e, s) => Center(child: Text('Ошибка: $e')),
             data: (messages) {
               if (messages.isEmpty) return const Center(child: Text('Нет писем'));
-              return ListView.builder(
-                itemCount: messages.length,
-                itemBuilder: (context, i) {
-                  final msg = messages[i];
-                  final from = msg.from?.first;
-                  final date = msg.decodeDate();
-                  return ListTile(
-                    leading: CircleAvatar(child: Text((from?.personalName ?? from?.email ?? '?').isNotEmpty ? (from?.personalName ?? from?.email ?? '?')[0] : '?')),
-                    title: Text(msg.decodeSubject() ?? 'Без темы', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: msg.isSeen ? FontWeight.normal : FontWeight.bold)),
-                    subtitle: Text(from?.personalName ?? from?.email ?? 'Неизвестно', maxLines: 1, overflow: TextOverflow.ellipsis),
-                    trailing: Text(date != null ? date.toString().substring(0, 16) : '', style: const TextStyle(fontSize: 11, color: Colors.grey)),
-                  );
-                },
+              return RefreshIndicator(
+                onRefresh: () async => ref.invalidate(messagesProvider),
+                child: ListView.builder(
+                  itemCount: messages.length,
+                  itemBuilder: (context, i) {
+                    final msg = messages[i];
+                    final from = msg.from?.first;
+                    final date = msg.decodeDate();
+                    final label = from?.personalName ?? from?.email ?? '?';
+                    return ListTile(
+                      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => MessageViewScreen(message: msg))),
+                      leading: CircleAvatar(child: Text(label.isNotEmpty ? label[0] : '?')),
+                      title: Text(msg.decodeSubject() ?? 'Без темы', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: msg.isSeen ? FontWeight.normal : FontWeight.bold)),
+                      subtitle: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      trailing: Text(date != null ? date.toString().substring(0, 16) : '', style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                    );
+                  },
+                ),
               );
             },
           ),
