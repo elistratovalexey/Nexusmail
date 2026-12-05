@@ -1,9 +1,30 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../models/account.dart';
 import '../providers/mail_providers.dart';
 import 'screens/add_account_screen.dart';
-import 'screens/message_view_screen.dart';
 import 'screens/compose_screen.dart';
+import 'screens/message_view_screen.dart';
+
+String folderLabel(String path) {
+  final p = path.toLowerCase();
+  if (p == 'inbox') return 'Входящие';
+  if (p.contains('sent')) return 'Отправленные';
+  if (p.contains('draft')) return 'Черновики';
+  if (p.contains('trash') || p.contains('deleted')) return 'Корзина';
+  if (p.contains('junk') || p.contains('spam')) return 'Спам';
+  return path;
+}
+
+IconData folderIcon(String path) {
+  final p = path.toLowerCase();
+  if (p == 'inbox') return Icons.inbox;
+  if (p.contains('sent')) return Icons.send;
+  if (p.contains('draft')) return Icons.drafts;
+  if (p.contains('trash') || p.contains('deleted')) return Icons.delete;
+  if (p.contains('junk') || p.contains('spam')) return Icons.report;
+  return Icons.folder;
+}
 
 class AdaptiveMailList extends ConsumerWidget {
   const AdaptiveMailList({super.key});
@@ -32,113 +53,129 @@ class AdaptiveMailList extends ConsumerWidget {
       );
     }
 
-    final listPane = _MailListPane(width: isWide ? 380 : double.infinity);
+    final path = ref.watch(selectedFolderPathProvider);
+    final title = path == null ? 'Входящие' : folderLabel(path);
+
+    final compose = FloatingActionButton.extended(
+      onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ComposeScreen())),
+      icon: const Icon(Icons.edit),
+      label: const Text('Написать'),
+    );
 
     if (isWide) {
       return Scaffold(
-        body: Row(children: [const _FoldersPane(width: 260), listPane, const Expanded(child: _MailViewPane())]),
-        floatingActionButton: FloatingActionButton.extended(
-          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ComposeScreen())),
-          icon: const Icon(Icons.edit),
-          label: const Text('Написать'),
-        ),
+        body: Row(children: const [
+          SizedBox(width: 280, child: _Sidebar()),
+          _MessagesPane(width: 400),
+          Expanded(child: Center(child: Text('Выберите письмо для просмотра', style: TextStyle(color: Colors.grey)))),
+        ]),
+        floatingActionButton: compose,
       );
     }
+
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('NexusMail'),
-        centerTitle: true,
-        actions: [IconButton(icon: const Icon(Icons.add), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AddAccountScreen())))],
-      ),
-      body: listPane,
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ComposeScreen())),
-        icon: const Icon(Icons.edit),
-        label: const Text('Написать'),
-      ),
-      bottomNavigationBar: NavigationBar(destinations: const [
-        NavigationDestination(icon: Icon(Icons.inbox_outlined), selectedIcon: Icon(Icons.inbox), label: 'Входящие'),
-        NavigationDestination(icon: Icon(Icons.send_outlined), selectedIcon: Icon(Icons.send), label: 'Отправленные'),
-        NavigationDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings), label: 'Настройки'),
-      ]),
+      appBar: AppBar(title: Text(title)),
+      drawer: const Drawer(child: _Sidebar()),
+      body: const _MessagesPane(width: double.infinity),
+      floatingActionButton: compose,
     );
   }
 }
 
-class _FoldersPane extends StatelessWidget {
-  final double width;
-  const _FoldersPane({required this.width});
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: width,
-      decoration: BoxDecoration(color: Theme.of(context).colorScheme.surface, border: Border(right: BorderSide(color: Theme.of(context).dividerColor))),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: const [
-        Padding(padding: EdgeInsets.all(20), child: Text('Папки', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
-        _FolderTile(icon: Icons.inbox, label: 'Входящие', isSelected: true),
-        _FolderTile(icon: Icons.send, label: 'Отправленные'),
-        _FolderTile(icon: Icons.drafts, label: 'Черновики'),
-        _FolderTile(icon: Icons.delete, label: 'Корзина'),
-      ]),
-    );
-  }
-}
+class _Sidebar extends ConsumerWidget {
+  const _Sidebar();
 
-class _FolderTile extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final bool isSelected;
-  const _FolderTile({required this.icon, required this.label, this.isSelected = false});
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      decoration: BoxDecoration(color: isSelected ? Theme.of(context).colorScheme.primaryContainer : Colors.transparent, borderRadius: BorderRadius.circular(12)),
-      child: ListTile(
-        leading: Icon(icon, color: isSelected ? Theme.of(context).colorScheme.primary : Colors.grey),
-        title: Text(label, style: TextStyle(fontWeight: isSelected ? FontWeight.bold : FontWeight.normal)),
-      ),
-    );
+  Future<void> _switch(BuildContext context, WidgetRef ref, NexusMailAccount a) async {
+    final service = ref.read(mailServiceProvider);
+    try {
+      await service.disconnect();
+      await service.connect(a);
+      ref.read(currentAccountProvider.notifier).state = a;
+      ref.read(selectedFolderPathProvider.notifier).state = null;
+      ref.invalidate(foldersProvider);
+      ref.invalidate(messagesProvider);
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Ошибка: $e')));
+      }
+    }
   }
-}
 
-class _MailListPane extends ConsumerWidget {
-  final double width;
-  const _MailListPane({required this.width});
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final messagesAsync = ref.watch(messagesProvider);
-    return SizedBox(
-      width: width,
-      child: Column(children: [
+    final accounts = ref.watch(accountsProvider);
+    final current = ref.watch(currentAccountProvider);
+    final foldersAsync = ref.watch(foldersProvider);
+    final selected = ref.watch(selectedFolderPathProvider);
+    final isWide = MediaQuery.of(context).size.width > 800;
+
+    void openFolder(String p) {
+      ref.read(selectedFolderPathProvider.notifier).state = p;
+      ref.invalidate(messagesProvider);
+      if (!isWide) Navigator.pop(context);
+    }
+
+    return SafeArea(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Padding(
           padding: const EdgeInsets.all(16),
-          child: TextField(decoration: InputDecoration(hintText: 'Поиск писем...', prefixIcon: const Icon(Icons.search), border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)), filled: true)),
+          child: Text('NexusMail', style: Theme.of(context).textTheme.titleLarge),
         ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: DropdownButtonFormField<String>(
+            value: accounts.any((a) => a.id == current?.id) ? current?.id : null,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'Аккаунт', border: OutlineInputBorder()),
+            items: accounts
+                .map((a) => DropdownMenuItem<String>(value: a.id, child: Text(a.email, overflow: TextOverflow.ellipsis)))
+                .toList(),
+            onChanged: (id) async {
+              if (id == null) return;
+              final a = accounts.firstWhere((e) => e.id == id);
+              await _switch(context, ref, a);
+            },
+          ),
+        ),
+        Row(children: [
+          TextButton.icon(
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AddAccountScreen())),
+            icon: const Icon(Icons.add),
+            label: const Text('Добавить'),
+          ),
+          IconButton(
+            tooltip: 'Удалить текущий аккаунт',
+            icon: const Icon(Icons.delete_outline),
+            onPressed: current == null
+                ? null
+                : () async {
+                    ref.read(accountsProvider.notifier).removeAccount(current.id);
+                    await ref.read(mailServiceProvider).disconnect();
+                    ref.read(currentAccountProvider.notifier).state = null;
+                    ref.invalidate(foldersProvider);
+                    ref.invalidate(messagesProvider);
+                  },
+          ),
+        ]),
+        const Divider(),
         Expanded(
-          child: messagesAsync.when(
+          child: foldersAsync.when(
             loading: () => const Center(child: CircularProgressIndicator()),
             error: (e, s) => Center(child: Text('Ошибка: $e')),
-            data: (messages) {
-              if (messages.isEmpty) return const Center(child: Text('Нет писем'));
-              return RefreshIndicator(
-                onRefresh: () async => ref.invalidate(messagesProvider),
-                child: ListView.builder(
-                  itemCount: messages.length,
-                  itemBuilder: (context, i) {
-                    final msg = messages[i];
-                    final from = msg.from?.first;
-                    final date = msg.decodeDate();
-                    final label = from?.personalName ?? from?.email ?? '?';
-                    return ListTile(
-                      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => MessageViewScreen(message: msg))),
-                      leading: CircleAvatar(child: Text(label.isNotEmpty ? label[0] : '?')),
-                      title: Text(msg.decodeSubject() ?? 'Без темы', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: msg.isSeen ? FontWeight.normal : FontWeight.bold)),
-                      subtitle: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
-                      trailing: Text(date != null ? date.toString().substring(0, 16) : '', style: const TextStyle(fontSize: 11, color: Colors.grey)),
-                    );
-                  },
-                ),
+            data: (folders) {
+              if (folders.isEmpty) return const Center(child: Text('Папки не загружены'));
+              return ListView(
+                children: folders.map((f) {
+                  final p = f.path;
+                  final active = (selected == p) || (selected == null && p.toUpperCase() == 'INBOX');
+                  return ListTile(
+                    leading: Icon(folderIcon(p)),
+                    title: Text(folderLabel(p), overflow: TextOverflow.ellipsis),
+                    selected: active,
+                    selectedTileColor: Theme.of(context).colorScheme.primaryContainer,
+                    onTap: () => openFolder(p),
+                  );
+                }).toList(),
               );
             },
           ),
@@ -148,10 +185,70 @@ class _MailListPane extends ConsumerWidget {
   }
 }
 
-class _MailViewPane extends StatelessWidget {
-  const _MailViewPane();
+class _MessagesPane extends ConsumerWidget {
+  final double width;
+  const _MessagesPane({required this.width});
+
   @override
-  Widget build(BuildContext context) {
-    return const Center(child: Text('Выберите письмо для просмотра', style: TextStyle(color: Colors.grey)));
+  Widget build(BuildContext context, WidgetRef ref) {
+    final async = ref.watch(messagesProvider);
+    final visible = ref.watch(visibleMessagesProvider);
+    final folder = ref.watch(selectedFolderPathProvider);
+
+    return SizedBox(
+      width: width,
+      child: Column(children: [
+        Padding(
+          padding: const EdgeInsets.all(12),
+          child: TextField(
+            decoration: InputDecoration(
+              hintText: 'Поиск писем...',
+              prefixIcon: const Icon(Icons.search),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              filled: true,
+            ),
+            onChanged: (v) => ref.read(searchQueryProvider.notifier).state = v,
+          ),
+        ),
+        Expanded(
+          child: async.when(
+            loading: () => const Center(child: CircularProgressIndicator()),
+            error: (e, s) => Center(child: Text('Ошибка: $e')),
+            data: (_) {
+              if (visible.isEmpty) return const Center(child: Text('Ничего не найдено'));
+              return RefreshIndicator(
+                onRefresh: () async {
+                  ref.invalidate(messagesProvider);
+                  await ref.read(messagesProvider.future);
+                },
+                child: ListView.builder(
+                  itemCount: visible.length,
+                  itemBuilder: (context, i) {
+                    final msg = visible[i];
+                    final from = msg.from?.first;
+                    final date = msg.decodeDate();
+                    final label = from?.personalName ?? from?.email ?? '?';
+                    return ListTile(
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => MessageViewScreen(message: msg, folderPath: folder)),
+                      ),
+                      leading: CircleAvatar(child: Text(label.isNotEmpty ? label[0] : '?')),
+                      title: Text(msg.decodeSubject() ?? 'Без темы',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontWeight: msg.isSeen ? FontWeight.normal : FontWeight.bold)),
+                      subtitle: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      trailing: Text(date != null ? date.toString().substring(0, 16) : '',
+                          style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                    );
+                  },
+                ),
+              );
+            },
+          ),
+        ),
+      ]),
+    );
   }
 }

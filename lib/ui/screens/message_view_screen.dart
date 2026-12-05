@@ -5,17 +5,19 @@ import '../../providers/mail_providers.dart';
 
 class MessageViewScreen extends ConsumerStatefulWidget {
   final MimeMessage message;
-  const MessageViewScreen({super.key, required this.message});
+  final String? folderPath;
+  const MessageViewScreen({super.key, required this.message, this.folderPath});
   @override
   ConsumerState<MessageViewScreen> createState() => _MessageViewScreenState();
 }
 
 class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
   late Future<MimeMessage> _full;
+
   @override
   void initState() {
     super.initState();
-    _full = ref.read(mailServiceProvider).fetchFullMessage(widget.message);
+    _full = ref.read(mailServiceProvider).fetchFullMessage(widget.message, folderPath: widget.folderPath);
   }
 
   @override
