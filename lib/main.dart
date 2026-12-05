@@ -23,7 +23,7 @@ class NexusMailApp extends StatelessWidget {
         colorScheme: ColorScheme.fromSeed(seedColor: Colors.blue, brightness: Brightness.dark),
         useMaterial3: true,
       ),
-      themeMode: ThemeMode.system, // Автоматически подстраивается под тему Windows/Android
+      themeMode: ThemeMode.system,
       home: AdaptiveMailList(),
     );
   }
