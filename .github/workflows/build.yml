@@ -9,33 +9,27 @@ permissions:
   contents: write
 
 jobs:
-  # ==========================================
-  # Сборка под Android
-  # ==========================================
   build-android:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: 'zulu'
           java-version: '17'
-
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
           cache: true
-
       - name: Install dependencies
         run: flutter pub get
-
+      - name: Generate app icons
+        run: flutter pub run flutter_launcher_icons
       - name: Build APK
         run: flutter build apk --release
-
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
@@ -43,31 +37,25 @@ jobs:
           path: build/app/outputs/flutter-apk/app-release.apk
           retention-days: 30
 
-  # ==========================================
-  # Сборка под Windows
-  # ==========================================
   build-windows:
     runs-on: windows-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
           cache: true
-
       - name: Install dependencies
         run: flutter pub get
-
+      - name: Generate app icons
+        run: flutter pub run flutter_launcher_icons
       - name: Build Windows
         run: flutter build windows --release
-
       - name: Archive
         shell: pwsh
         run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath nexusmail-windows.zip
-
       - name: Upload ZIP
         uses: actions/upload-artifact@v4
         with:
