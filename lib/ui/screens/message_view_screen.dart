@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:enough_mail/enough_mail.dart';
+import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
 import '../../providers/mail_providers.dart';
 
 class MessageViewScreen extends ConsumerStatefulWidget {
@@ -23,9 +24,9 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
   @override
   Widget build(BuildContext context) {
     final m = widget.message;
-    final from = m.from?.first;
+    final from = senderOf(m);
     return Scaffold(
-      appBar: AppBar(title: Text(m.decodeSubject() ?? 'Без темы')),
+      appBar: AppBar(title: Text(subjectOf(m))),
       body: FutureBuilder<MimeMessage>(
         future: _full,
         builder: (context, snap) {
@@ -34,16 +35,29 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
           }
           if (snap.hasError) return Center(child: Text('Ошибка: ${snap.error}'));
           final msg = snap.data!;
-          final body = msg.decodeTextPlainPart() ?? msg.decodeTextHtmlPart() ?? '(пустое письмо)';
+          final html = msg.decodeTextHtmlPart();
+          final plain = msg.decodeTextPlainPart();
+          final attachments = msg.findContentInfo(disposition: ContentDisposition.attachment).length;
           return SingleChildScrollView(
             padding: const EdgeInsets.all(16),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(m.decodeSubject() ?? 'Без темы', style: Theme.of(context).textTheme.headlineSmall),
+              Text(subjectOf(m), style: Theme.of(context).textTheme.headlineSmall),
               const SizedBox(height: 8),
               Text('От: ${from?.personalName ?? ''} <${from?.email ?? ''}>'),
-              Text('Дата: ${m.decodeDate() ?? ''}'),
+              Text('Дата: ${dateTextOf(m)}'),
+              if (attachments > 0)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Chip(
+                    avatar: const Icon(Icons.attach_file, size: 18),
+                    label: Text('Вложений: $attachments'),
+                  ),
+                ),
               const Divider(height: 24),
-              SelectableText(body),
+              if (html != null && html.trim().isNotEmpty)
+                HtmlWidget(html)
+              else
+                SelectableText(plain ?? '(пустое письмо)'),
             ]),
           );
         },

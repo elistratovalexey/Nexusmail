@@ -1,8 +1,27 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:enough_mail/enough_mail.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import '../services/mail_service.dart';
 import '../services/storage_service.dart';
 import '../models/account.dart';
+
+MailAddress? senderOf(MimeMessage m) {
+  final list = m.from ?? m.envelope?.from;
+  return (list != null && list.isNotEmpty) ? list.first : null;
+}
+
+String subjectOf(MimeMessage m) => m.decodeSubject() ?? m.envelope?.subject ?? 'Без темы';
+
+String dateTextOf(MimeMessage m) {
+  final d = m.decodeDate();
+  if (d != null) return d.toString().substring(0, 16);
+  return m.envelope?.date ?? '';
+}
+
+final appVersionProvider = FutureProvider<String>((ref) async {
+  final info = await PackageInfo.fromPlatform();
+  return info.version;
+});
 
 final mailServiceProvider = Provider<MailService>((ref) => MailService());
 
@@ -22,23 +41,93 @@ final foldersProvider = FutureProvider<List<Mailbox>>((ref) async {
   return service.fetchFolders();
 });
 
-final messagesProvider = FutureProvider<List<MimeMessage>>((ref) async {
-  final account = ref.watch(currentAccountProvider);
-  final path = ref.watch(selectedFolderPathProvider);
+class MessagesState {
+  final List<MimeMessage> items;
+  final int page;
+  final bool hasMore;
+  final bool loading;
+  final bool loadingMore;
+  final String? error;
+  const MessagesState({
+    this.items = const [],
+    this.page = 0,
+    this.hasMore = true,
+    this.loading = false,
+    this.loadingMore = false,
+    this.error,
+  });
+}
+
+class MessagesNotifier extends StateNotifier<MessagesState> {
+  final MailService _service;
+  final String? _folder;
+  static const int pageSize = 30;
+
+  MessagesNotifier(this._service, this._folder) : super(const MessagesState());
+
+  Future<void> loadInitial() async {
+    if (!mounted) return;
+    state = const MessagesState(loading: true);
+    try {
+      final list = await _service.fetchPage(folderPath: _folder, page: 1, pageSize: pageSize);
+      if (!mounted) return;
+      state = MessagesState(items: list, page: 1, hasMore: list.length >= pageSize);
+    } catch (e) {
+      if (!mounted) return;
+      state = MessagesState(error: '$e', hasMore: false);
+    }
+  }
+
+  Future<void> loadMore() async {
+    if (!mounted) return;
+    if (state.loading || state.loadingMore || !state.hasMore) return;
+    state = MessagesState(
+      items: state.items,
+      page: state.page,
+      hasMore: state.hasMore,
+      loadingMore: true,
+    );
+    try {
+      final next = state.page + 1;
+      final list = await _service.fetchPage(folderPath: _folder, page: next, pageSize: pageSize);
+      if (!mounted) return;
+      final seen = state.items.map((m) => m.uid ?? m.sequenceId).toSet();
+      final fresh = list.where((m) => !seen.contains(m.uid ?? m.sequenceId)).toList();
+      state = MessagesState(
+        items: [...state.items, ...fresh],
+        page: next,
+        hasMore: list.length >= pageSize,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      state = MessagesState(items: state.items, page: state.page, hasMore: false, error: '$e');
+    }
+  }
+
+  Future<void> refresh() => loadInitial();
+}
+
+final messagesProvider = StateNotifierProvider<MessagesNotifier, MessagesState>((ref) {
   final service = ref.watch(mailServiceProvider);
-  if (account == null || !service.isConnected) return [];
-  return service.fetchMessages(folderPath: path, count: 50);
+  final account = ref.watch(currentAccountProvider);
+  final folder = ref.watch(selectedFolderPathProvider);
+  final notifier = MessagesNotifier(service, folder);
+  if (account != null && service.isConnected) {
+    Future.microtask(notifier.loadInitial);
+  }
+  return notifier;
 });
 
 final visibleMessagesProvider = Provider<List<MimeMessage>>((ref) {
-  final all = ref.watch(messagesProvider).asData?.value ?? <MimeMessage>[];
+  final state = ref.watch(messagesProvider);
   final q = ref.watch(searchQueryProvider).trim().toLowerCase();
-  if (q.isEmpty) return all;
-  return all.where((m) {
-    final subject = (m.decodeSubject() ?? '').toLowerCase();
-    final email = (m.from?.first?.email ?? '').toLowerCase();
-    final name = (m.from?.first?.personalName ?? '').toLowerCase();
-    return subject.contains(q) || email.contains(q) || name.contains(q);
+  if (q.isEmpty) return state.items;
+  return state.items.where((m) {
+    final s = subjectOf(m).toLowerCase();
+    final sender = senderOf(m);
+    final email = (sender?.email ?? '').toLowerCase();
+    final name = (sender?.personalName ?? '').toLowerCase();
+    return s.contains(q) || email.contains(q) || name.contains(q);
   }).toList();
 });
 

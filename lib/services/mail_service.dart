@@ -40,16 +40,22 @@ class MailService {
     return _client!.listMailboxes();
   }
 
-  Future<List<MimeMessage>> fetchMessages({String? folderPath, int count = 50}) async {
+  // Только заголовки (ENVELOPE), без тел и вложений.
+  Future<List<MimeMessage>> fetchPage({String? folderPath, required int page, int pageSize = 30}) async {
     if (!isConnected) throw Exception('Not connected');
     await _select(folderPath);
-    return _client!.fetchMessages(count: count);
+    return _client!.fetchMessages(
+      count: pageSize,
+      page: page,
+      fetchPreference: FetchPreference.envelope,
+    );
   }
 
+  // Тело + вложения грузятся только здесь, при открытии письма.
   Future<MimeMessage> fetchFullMessage(MimeMessage message, {String? folderPath}) async {
     if (!isConnected) throw Exception('Not connected');
     await _select(folderPath);
-    return _client!.fetchMessageContents(message);
+    return _client!.fetchMessageContents(message, markAsSeen: true);
   }
 
   Future<void> sendEmail({required String to, required String subject, required String body}) async {
