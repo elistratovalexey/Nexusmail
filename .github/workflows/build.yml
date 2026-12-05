@@ -9,6 +9,9 @@ permissions:
   contents: write
 
 jobs:
+  # ==========================================
+  # Сборка под Android
+  # ==========================================
   build-android:
     runs-on: ubuntu-latest
     steps:
@@ -21,56 +24,14 @@ jobs:
           distribution: 'zulu'
           java-version: '17'
 
-      - name: Increment version
-        run: |
-          # Читать текущую версию
-          VERSION=$(cat version.txt | tr -d '[:space:]')
-          
-          # Разбить на части (если только две части, добавить .0)
-          if [[ $VERSION == *.*.* ]]; then
-            MAJOR=$(echo $VERSION | cut -d. -f1)
-            MINOR=$(echo $VERSION | cut -d. -f2)
-            PATCH=$(echo $VERSION | cut -d. -f3)
-          else
-            MAJOR=$(echo $VERSION | cut -d. -f1)
-            MINOR=$(echo $VERSION | cut -d. -f2)
-            PATCH=0
-          fi
-          
-          # Увеличить PATCH
-          NEW_PATCH=$((10#$PATCH + 1))
-          NEW_MINOR=$MINOR
-          NEW_MAJOR=$MAJOR
-          
-          # Перенос разрядов
-          if [ $NEW_PATCH -ge 100 ]; then
-            NEW_PATCH=0
-            NEW_MINOR=$((10#$MINOR + 1))
-            if [ $NEW_MINOR -ge 100 ]; then
-              NEW_MINOR=0
-              NEW_MAJOR=$((10#$MAJOR + 1))
-            fi
-          fi
-          
-          NEW_VERSION="$NEW_MAJOR.$NEW_MINOR.$NEW_PATCH"
-          echo $NEW_VERSION > version.txt
-          echo "Новая версия: $NEW_VERSION"
-          
-          # Обновить pubspec.yaml
-          sed -i "s/^version: .*/version: $NEW_VERSION+1/" pubspec.yaml
-          
-          # Коммит и пуш с rebase
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add version.txt pubspec.yaml
-          git commit -m "chore: версия $NEW_VERSION" || echo "Нечего коммитить"
-          git pull --rebase origin main
-          git push origin main
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
       - name: Install dependencies
         run: flutter pub get
-
-      - name: Generate launcher icons
-        run: flutter pub run flutter_launcher_icons
 
       - name: Build APK
         run: flutter build apk --release
@@ -82,6 +43,9 @@ jobs:
           path: build/app/outputs/flutter-apk/app-release.apk
           retention-days: 30
 
+  # ==========================================
+  # Сборка под Windows
+  # ==========================================
   build-windows:
     runs-on: windows-latest
     steps:
@@ -101,11 +65,12 @@ jobs:
         run: flutter build windows --release
 
       - name: Archive
-        run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath nexusmail-windows-v$(Get-Content version.txt).zip
+        shell: pwsh
+        run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath nexusmail-windows.zip
 
       - name: Upload ZIP
         uses: actions/upload-artifact@v4
         with:
-          name: nexusmail-windows-v$(Get-Content version.txt)
-          path: nexusmail-windows-*.zip
+          name: nexusmail-windows
+          path: nexusmail-windows.zip
           retention-days: 30
