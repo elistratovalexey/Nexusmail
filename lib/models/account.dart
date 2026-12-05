@@ -1,4 +1,4 @@
-class MailAccount {
+class NexusMailAccount {
   final String id;
   final String name;
   final String email;
@@ -10,7 +10,7 @@ class MailAccount {
   final String password;
   final bool useSSL;
 
-  MailAccount({
+  NexusMailAccount({
     required this.id,
     required this.name,
     required this.email,
@@ -24,28 +24,17 @@ class MailAccount {
   });
 
   Map<String, dynamic> toJson() => {
-    'id': id,
-    'name': name,
-    'email': email,
-    'imapHost': imapHost,
-    'imapPort': imapPort,
-    'smtpHost': smtpHost,
-    'smtpPort': smtpPort,
-    'username': username,
-    'password': password,
-    'useSSL': useSSL,
+    'id': id, 'name': name, 'email': email,
+    'imapHost': imapHost, 'imapPort': imapPort,
+    'smtpHost': smtpHost, 'smtpPort': smtpPort,
+    'username': username, 'password': password, 'useSSL': useSSL,
   };
 
-  factory MailAccount.fromJson(Map<String, dynamic> json) => MailAccount(
-    id: json['id'],
-    name: json['name'],
-    email: json['email'],
-    imapHost: json['imapHost'],
-    imapPort: json['imapPort'],
-    smtpHost: json['smtpHost'],
-    smtpPort: json['smtpPort'],
-    username: json['username'],
-    password: json['password'],
+  factory NexusMailAccount.fromJson(Map<String, dynamic> json) => NexusMailAccount(
+    id: json['id'], name: json['name'], email: json['email'],
+    imapHost: json['imapHost'], imapPort: json['imapPort'],
+    smtpHost: json['smtpHost'], smtpPort: json['smtpPort'],
+    username: json['username'], password: json['password'],
     useSSL: json['useSSL'] ?? true,
   );
 }
