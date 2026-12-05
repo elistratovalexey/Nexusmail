@@ -1,35 +1,36 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:enough_mail/enough_mail.dart';
 import '../services/mail_service.dart';
 import '../models/account.dart';
 
-final mailServiceProvider = Provider<MailService>((ref) {
-  return MailService();
-});
+final mailServiceProvider = Provider<MailService>((ref) => MailService());
 
-final accountsProvider = StateNotifierProvider<AccountsNotifier, List<MailAccount>>((ref) {
+final accountsProvider = StateNotifierProvider<AccountsNotifier, List<NexusMailAccount>>((ref) {
   return AccountsNotifier();
 });
 
-final currentAccountProvider = StateProvider<MailAccount?>((ref) => null);
+final currentAccountProvider = StateProvider<NexusMailAccount?>((ref) => null);
 
 final foldersProvider = FutureProvider<List<Mailbox>>((ref) async {
-  final mailService = ref.watch(mailServiceProvider);
-  return await mailService.fetchFolders();
+  final service = ref.watch(mailServiceProvider);
+  if (!service.isConnected) return [];
+  return await service.fetchFolders();
 });
 
-final messagesProvider = FutureProvider<List<Message>>((ref) async {
-  final mailService = ref.watch(mailServiceProvider);
-  return await mailService.fetchMessages();
+final messagesProvider = FutureProvider<List<MimeMessage>>((ref) async {
+  final service = ref.watch(mailServiceProvider);
+  if (!service.isConnected) return [];
+  return await service.fetchMessages(count: 30);
 });
 
-class AccountsNotifier extends StateNotifier<List<MailAccount>> {
+class AccountsNotifier extends StateNotifier<List<NexusMailAccount>> {
   AccountsNotifier() : super([]);
 
-  void addAccount(MailAccount account) {
+  void addAccount(NexusMailAccount account) {
     state = [...state, account];
   }
 
   void removeAccount(String id) {
-    state = state.where((acc) => acc.id != id).toList();
+    state = state.where((a) => a.id != id).toList();
   }
 }
