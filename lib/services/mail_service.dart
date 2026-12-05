@@ -27,20 +27,28 @@ class MailService {
     await _client!.connect();
   }
 
+  Future<void> _select(String? folderPath) async {
+    if (folderPath == null || folderPath.isEmpty || folderPath.toUpperCase() == 'INBOX') {
+      await _client!.selectInbox();
+    } else {
+      await _client!.selectMailboxByPath(folderPath);
+    }
+  }
+
   Future<List<Mailbox>> fetchFolders() async {
     if (!isConnected) throw Exception('Not connected');
     return _client!.listMailboxes();
   }
 
-  Future<List<MimeMessage>> fetchMessages({int count = 30}) async {
+  Future<List<MimeMessage>> fetchMessages({String? folderPath, int count = 50}) async {
     if (!isConnected) throw Exception('Not connected');
-    await _client!.selectInbox();
+    await _select(folderPath);
     return _client!.fetchMessages(count: count);
   }
 
-  Future<MimeMessage> fetchFullMessage(MimeMessage message) async {
+  Future<MimeMessage> fetchFullMessage(MimeMessage message, {String? folderPath}) async {
     if (!isConnected) throw Exception('Not connected');
-    await _client!.selectInbox();
+    await _select(folderPath);
     return _client!.fetchMessageContents(message);
   }
 
