@@ -1,11 +1,13 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:enough_mail/enough_mail.dart';
 import '../services/mail_service.dart';
+import '../services/storage_service.dart';
 import '../models/account.dart';
 
 final mailServiceProvider = Provider<MailService>((ref) => MailService());
 
-final accountsProvider = StateNotifierProvider<AccountsNotifier, List<NexusMailAccount>>((ref) => AccountsNotifier());
+final accountsProvider =
+    StateNotifierProvider<AccountsNotifier, List<NexusMailAccount>>((ref) => AccountsNotifier());
 
 final currentAccountProvider = StateProvider<NexusMailAccount?>((ref) => null);
 
@@ -24,7 +26,15 @@ final messagesProvider = FutureProvider<List<MimeMessage>>((ref) async {
 });
 
 class AccountsNotifier extends StateNotifier<List<NexusMailAccount>> {
-  AccountsNotifier() : super([]);
-  void addAccount(NexusMailAccount a) => state = [...state, a];
-  void removeAccount(String id) => state = state.where((e) => e.id != id).toList();
+  AccountsNotifier([List<NexusMailAccount>? initial]) : super(initial ?? []);
+
+  void addAccount(NexusMailAccount a) {
+    state = [...state, a];
+    StorageService.saveAccounts(state);
+  }
+
+  void removeAccount(String id) {
+    state = state.where((e) => e.id != id).toList();
+    StorageService.saveAccounts(state);
+  }
 }

@@ -37,6 +37,11 @@ class MailService {
     return _client!.fetchMessages(count: count);
   }
 
+  Future<MimeMessage> fetchFullMessage(MimeMessage message) async {
+    if (!isConnected) throw Exception('Not connected');
+    return _client!.fetchMessageContents(message);
+  }
+
   Future<void> sendEmail({required String to, required String subject, required String body}) async {
     if (!isConnected || _currentAccount == null) throw Exception('Not connected');
     final builder = MessageBuilder()
