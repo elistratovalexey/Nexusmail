@@ -10,99 +10,69 @@ class AddAccountScreen extends ConsumerStatefulWidget {
 
 class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _nameController = TextEditingController();
-  final _emailController = TextEditingController();
-  final _imapHostController = TextEditingController();
-  final _imapPortController = TextEditingController(text: '993');
-  final _smtpHostController = TextEditingController();
-  final _smtpPortController = TextEditingController(text: '465');
-  final _usernameController = TextEditingController();
-  final _passwordController = TextEditingController();
+  final _nameCtrl = TextEditingController();
+  final _emailCtrl = TextEditingController();
+  final _imapHostCtrl = TextEditingController();
+  final _imapPortCtrl = TextEditingController(text: '993');
+  final _smtpHostCtrl = TextEditingController();
+  final _smtpPortCtrl = TextEditingController(text: '465');
+  final _userCtrl = TextEditingController();
+  final _passCtrl = TextEditingController();
   bool _useSSL = true;
   bool _isLoading = false;
 
-  // Пресеты для популярных почтовых сервисов
   final Map<String, Map<String, dynamic>> _presets = {
-    'Gmail': {
-      'imap': 'imap.gmail.com',
-      'imapPort': 993,
-      'smtp': 'smtp.gmail.com',
-      'smtpPort': 465,
-    },
-    'Yandex': {
-      'imap': 'imap.yandex.ru',
-      'imapPort': 993,
-      'smtp': 'smtp.yandex.ru',
-      'smtpPort': 465,
-    },
-    'Mail.ru': {
-      'imap': 'imap.mail.ru',
-      'imapPort': 993,
-      'smtp': 'smtp.mail.ru',
-      'smtpPort': 465,
-    },
+    'Gmail': {'imap': 'imap.gmail.com', 'imapPort': 993, 'smtp': 'smtp.gmail.com', 'smtpPort': 465},
+    'Yandex': {'imap': 'imap.yandex.ru', 'imapPort': 993, 'smtp': 'smtp.yandex.ru', 'smtpPort': 465},
+    'Mail.ru': {'imap': 'imap.mail.ru', 'imapPort': 993, 'smtp': 'smtp.mail.ru', 'smtpPort': 465},
   };
 
-  void _applyPreset(String provider) {
-    final preset = _presets[provider];
-    if (preset != null) {
-      setState(() {
-        _imapHostController.text = preset['imap'] as String;
-        _imapPortController.text = preset['imapPort'].toString();
-        _smtpHostController.text = preset['smtp'] as String;
-        _smtpPortController.text = preset['smtpPort'].toString();
-      });
-    }
+  void _applyPreset(String p) {
+    final v = _presets[p];
+    if (v != null) setState(() {
+      _imapHostCtrl.text = v['imap'] as String;
+      _imapPortCtrl.text = v['imapPort'].toString();
+      _smtpHostCtrl.text = v['smtp'] as String;
+      _smtpPortCtrl.text = v['smtpPort'].toString();
+    });
   }
 
-  Future<void> _saveAccount() async {
+  Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
-
     setState(() => _isLoading = true);
 
-    final account = MailAccount(
+    final account = NexusMailAccount(
       id: DateTime.now().millisecondsSinceEpoch.toString(),
-      name: _nameController.text,
-      email: _emailController.text,
-      imapHost: _imapHostController.text,
-      imapPort: int.parse(_imapPortController.text),
-      smtpHost: _smtpHostController.text,
-      smtpPort: int.parse(_smtpPortController.text),
-      username: _usernameController.text,
-      password: _passwordController.text,
+      name: _nameCtrl.text,
+      email: _emailCtrl.text,
+      imapHost: _imapHostCtrl.text,
+      imapPort: int.parse(_imapPortCtrl.text),
+      smtpHost: _smtpHostCtrl.text,
+      smtpPort: int.parse(_smtpPortCtrl.text),
+      username: _userCtrl.text,
+      password: _passCtrl.text,
       useSSL: _useSSL,
     );
 
     try {
-      final mailService = ref.read(mailServiceProvider);
-      await mailService.connectImap(account);
-      
+      final service = ref.read(mailServiceProvider);
+      await service.connect(account);
       ref.read(accountsProvider.notifier).addAccount(account);
       ref.read(currentAccountProvider.notifier).state = account;
-      
-      if (mounted) {
-        Navigator.pop(context);
-      }
+      if (mounted) Navigator.pop(context);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Ошибка подключения: $e')),
-        );
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Ошибка: $e')));
       }
     } finally {
-      if (mounted) {
-        setState(() => _isLoading = false);
-      }
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: Text('Добавить аккаунт'),
-        centerTitle: true,
-      ),
+      appBar: AppBar(title: Text('Добавить аккаунт'), centerTitle: true),
       body: SingleChildScrollView(
         padding: EdgeInsets.all(16),
         child: Form(
@@ -110,126 +80,37 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Выбор пресета
               Text('Быстрый выбор:', style: Theme.of(context).textTheme.titleMedium),
               SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                children: _presets.keys.map((provider) {
-                  return ActionChip(
-                    label: Text(provider),
-                    onPressed: () => _applyPreset(provider),
-                  );
-                }).toList(),
-              ),
+              Wrap(spacing: 8, children: _presets.keys.map((p) => ActionChip(label: Text(p), onPressed: () => _applyPreset(p))).toList()),
               SizedBox(height: 24),
-
-              // Основные поля
-              TextFormField(
-                controller: _nameController,
-                decoration: InputDecoration(
-                  labelText: 'Ваше имя',
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                ),
-                validator: (v) => v!.isEmpty ? 'Введите имя' : null,
-              ),
+              TextFormField(controller: _nameCtrl, decoration: InputDecoration(labelText: 'Ваше имя', border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))), validator: (v) => v!.isEmpty ? 'Введите имя' : null),
               SizedBox(height: 16),
-
-              TextFormField(
-                controller: _emailController,
-                decoration: InputDecoration(
-                  labelText: 'Email',
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                ),
-                keyboardType: TextInputType.emailAddress,
-                validator: (v) => !v!.contains('@') ? 'Некорректный email' : null,
-              ),
+              TextFormField(controller: _emailCtrl, decoration: InputDecoration(labelText: 'Email', border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))), keyboardType: TextInputType.emailAddress, validator: (v) => !v!.contains('@') ? 'Некорректный email' : null),
               SizedBox(height: 24),
-
-              // IMAP настройки
               Text('IMAP (входящие):', style: Theme.of(context).textTheme.titleMedium),
               SizedBox(height: 8),
-              TextFormField(
-                controller: _imapHostController,
-                decoration: InputDecoration(
-                  labelText: 'IMAP сервер',
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                ),
-                validator: (v) => v!.isEmpty ? 'Введите IMAP сервер' : null,
-              ),
+              TextFormField(controller: _imapHostCtrl, decoration: InputDecoration(labelText: 'IMAP сервер', border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))), validator: (v) => v!.isEmpty ? 'Введите сервер' : null),
               SizedBox(height: 8),
-              TextFormField(
-                controller: _imapPortController,
-                decoration: InputDecoration(
-                  labelText: 'IMAP порт',
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                ),
-                keyboardType: TextInputType.number,
-                validator: (v) => v!.isEmpty ? 'Введите порт' : null,
-              ),
+              TextFormField(controller: _imapPortCtrl, decoration: InputDecoration(labelText: 'IMAP порт', border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))), keyboardType: TextInputType.number, validator: (v) => v!.isEmpty ? 'Введите порт' : null),
               SizedBox(height: 24),
-
-              // SMTP настройки
               Text('SMTP (исходящие):', style: Theme.of(context).textTheme.titleMedium),
               SizedBox(height: 8),
-              TextFormField(
-                controller: _smtpHostController,
-                decoration: InputDecoration(
-                  labelText: 'SMTP сервер',
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                ),
-                validator: (v) => v!.isEmpty ? 'Введите SMTP сервер' : null,
-              ),
+              TextFormField(controller: _smtpHostCtrl, decoration: InputDecoration(labelText: 'SMTP сервер', border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))), validator: (v) => v!.isEmpty ? 'Введите сервер' : null),
               SizedBox(height: 8),
-              TextFormField(
-                controller: _smtpPortController,
-                decoration: InputDecoration(
-                  labelText: 'SMTP порт',
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                ),
-                keyboardType: TextInputType.number,
-                validator: (v) => v!.isEmpty ? 'Введите порт' : null,
-              ),
+              TextFormField(controller: _smtpPortCtrl, decoration: InputDecoration(labelText: 'SMTP порт', border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))), keyboardType: TextInputType.number, validator: (v) => v!.isEmpty ? 'Введите порт' : null),
               SizedBox(height: 24),
-
-              // Учётные данные
-              TextFormField(
-                controller: _usernameController,
-                decoration: InputDecoration(
-                  labelText: 'Логин (обычно email)',
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                ),
-                validator: (v) => v!.isEmpty ? 'Введите логин' : null,
-              ),
+              TextFormField(controller: _userCtrl, decoration: InputDecoration(labelText: 'Логин', border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))), validator: (v) => v!.isEmpty ? 'Введите логин' : null),
               SizedBox(height: 16),
-
-              TextFormField(
-                controller: _passwordController,
-                decoration: InputDecoration(
-                  labelText: 'Пароль',
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                ),
-                obscureText: true,
-                validator: (v) => v!.isEmpty ? 'Введите пароль' : null,
-              ),
+              TextFormField(controller: _passCtrl, decoration: InputDecoration(labelText: 'Пароль', border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))), obscureText: true, validator: (v) => v!.isEmpty ? 'Введите пароль' : null),
               SizedBox(height: 16),
-
-              SwitchListTile(
-                title: Text('Использовать SSL/TLS'),
-                value: _useSSL,
-                onChanged: (v) => setState(() => _useSSL = v),
-              ),
+              SwitchListTile(title: Text('Использовать SSL/TLS'), value: _useSSL, onChanged: (v) => setState(() => _useSSL = v)),
               SizedBox(height: 24),
-
-              // Кнопка сохранения
               ElevatedButton.icon(
-                onPressed: _isLoading ? null : _saveAccount,
+                onPressed: _isLoading ? null : _save,
                 icon: _isLoading ? SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)) : Icon(Icons.save),
                 label: Text(_isLoading ? 'Подключение...' : 'Сохранить и подключиться'),
-                style: ElevatedButton.styleFrom(
-                  padding: EdgeInsets.symmetric(vertical: 16),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                ),
+                style: ElevatedButton.styleFrom(padding: EdgeInsets.symmetric(vertical: 16), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
               ),
             ],
           ),
@@ -240,14 +121,9 @@ class _AddAccountScreenState extends ConsumerState<AddAccountScreen> {
 
   @override
   void dispose() {
-    _nameController.dispose();
-    _emailController.dispose();
-    _imapHostController.dispose();
-    _imapPortController.dispose();
-    _smtpHostController.dispose();
-    _smtpPortController.dispose();
-    _usernameController.dispose();
-    _passwordController.dispose();
+    _nameCtrl.dispose(); _emailCtrl.dispose(); _imapHostCtrl.dispose();
+    _imapPortCtrl.dispose(); _smtpHostCtrl.dispose(); _smtpPortCtrl.dispose();
+    _userCtrl.dispose(); _passCtrl.dispose();
     super.dispose();
   }
 }
