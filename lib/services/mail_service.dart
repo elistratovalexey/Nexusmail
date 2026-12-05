@@ -34,11 +34,13 @@ class MailService {
 
   Future<List<MimeMessage>> fetchMessages({int count = 30}) async {
     if (!isConnected) throw Exception('Not connected');
+    await _client!.selectInbox();
     return _client!.fetchMessages(count: count);
   }
 
   Future<MimeMessage> fetchFullMessage(MimeMessage message) async {
     if (!isConnected) throw Exception('Not connected');
+    await _client!.selectInbox();
     return _client!.fetchMessageContents(message);
   }
 
