@@ -327,8 +327,6 @@ jobs:
             adaptive_icon_background: "#0D47A1"
             adaptive_icon_foreground: "assets/icon/icon.png"
           YML
-
-      - name: Write build.yml
       
       - name: Remove duplicate gradle and ensure INTERNET
         run: |
