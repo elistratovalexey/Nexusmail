@@ -4,72 +4,92 @@ on:
   workflow_dispatch:
   push:
     branches: [ main, master ]
-  pull_request:
-    branches: [ main, master ]
+
+permissions:
+  contents: write
 
 jobs:
-  # ==========================================
-  # Сборка под Android (.apk)
-  # ==========================================
   build-android:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout репозитория
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Установка Java (Zulu 17)
+      - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: 'zulu'
           java-version: '17'
 
-      - name: Установка Flutter
+      - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
           cache: true
 
-      - name: Установка зависимостей
+      - name: Increment version
+        run: |
+          VERSION=$(cat version.txt)
+          MAJOR=$(echo $VERSION | cut -d. -f1)
+          MINOR=$(echo $VERSION | cut -d. -f2)
+          NEW_MINOR=$((MINOR + 1))
+          if [ $NEW_MINOR -ge 100 ]; then
+            NEW_MINOR=0
+            MAJOR=$((MAJOR + 1))
+          fi
+          NEW_VERSION="$MAJOR.$(printf '%02d' $NEW_MINOR)"
+          echo $NEW_VERSION > version.txt
+          echo "Новая версия: $NEW_VERSION"
+          
+          # Обновить pubspec.yaml
+          sed -i "s/^version: .*/version: $NEW_VERSION+1/" pubspec.yaml
+          
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add version.txt pubspec.yaml
+          git commit -m "chore: версия $NEW_VERSION" || echo "Нечего коммитить"
+          git push
+
+      - name: Install dependencies
         run: flutter pub get
 
-      - name: Сборка Android APK
+      - name: Generate launcher icons
+        run: flutter pub run flutter_launcher_icons
+
+      - name: Build APK
         run: flutter build apk --release
 
-      - name: Загрузка артефакта (APK)
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: nexusmail-android-apk
+          name: nexusmail-android-v$(cat version.txt)
           path: build/app/outputs/flutter-apk/app-release.apk
-          retention-days: 7
+          retention-days: 30
 
-  # ==========================================
-  # Сборка под Windows (.zip с exe)
-  # ==========================================
   build-windows:
     runs-on: windows-latest
     steps:
-      - name: Checkout репозитория
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Установка Flutter
+      - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
           cache: true
 
-      - name: Установка зависимостей
+      - name: Install dependencies
         run: flutter pub get
 
-      - name: Сборка Windows приложения
+      - name: Build Windows
         run: flutter build windows --release
 
-      - name: Архивация сборки Windows
-        run: |
-          Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath nexusmail-windows.zip
+      - name: Archive
+        run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath nexusmail-windows-v$(Get-Content version.txt).zip
 
-      - name: Загрузка артефакта (Windows ZIP)
+      - name: Upload ZIP
         uses: actions/upload-artifact@v4
         with:
-          name: nexusmail-windows-zip
-          path: nexusmail-windows.zip
-          retention-days: 7
+          name: nexusmail-windows-v$(Get-Content version.txt)
+          path: nexusmail-windows-*.zip
+          retention-days: 30
