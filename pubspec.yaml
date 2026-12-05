@@ -1,6 +1,22 @@
+name: nexusmail
+description: Кроссплатформенный почтовый клиент для Windows 11 и Android.
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+
 dependencies:
   flutter:
     sdk: flutter
   enough_mail: ^2.1.0
-  enough_serialization: ^1.4.0
   flutter_riverpod: ^2.4.0
+  cupertino_icons: ^1.0.6
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^3.0.0
+
+flutter:
+  uses-material-design: true
