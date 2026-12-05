@@ -1,0 +1,74 @@
+name: Flutter Build CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  # ==========================================
+  # Сборка под Android (.apk)
+  # ==========================================
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout репозитория
+        uses: actions/checkout@v4
+
+      - name: Установка Java (Zulu 17)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      - name: Установка Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Установка зависимостей
+        run: flutter pub get
+
+      - name: Сборка Android APK
+        run: flutter build apk --release
+
+      - name: Загрузка артефакта (APK)
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexusmail-android-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 7
+
+  # ==========================================
+  # Сборка под Windows (.zip с exe)
+  # ==========================================
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout репозитория
+        uses: actions/checkout@v4
+
+      - name: Установка Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Установка зависимостей
+        run: flutter pub get
+
+      - name: Сборка Windows приложения
+        run: flutter build windows --release
+
+      - name: Архивация сборки Windows
+        run: |
+          Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath nexusmail-windows.zip
+
+      - name: Загрузка артефакта (Windows ZIP)
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexusmail-windows-zip
+          path: nexusmail-windows.zip
+          retention-days: 7
