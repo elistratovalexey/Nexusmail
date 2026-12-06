@@ -111,6 +111,77 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ]),
           ),
           const SizedBox(height: 20),
+          const SizedBox(height: 16),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: const [
+                  Icon(Icons.cloud_outlined),
+                  SizedBox(width: 10),
+                  Text('Облако аккаунтов', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                ]),
+                const SizedBox(height: 6),
+                const Text(
+                    'WebDAV или HTTP-каталог, например https://cloud.example.com/remote.php/dav/files/user/ '
+                    'или http://home-server2/mail/. Файл nexusmail-accounts.json создаётся автоматически. '
+                    'Пароли почты в облако не отправляются.',
+                    style: TextStyle(fontSize: 12, color: Colors.grey)),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _cloudUrl,
+                  decoration: const InputDecoration(labelText: 'Адрес облака (URL)', border: OutlineInputBorder()),
+                  onChanged: (v) => n.update(s.copyWith(cloudUrl: v)),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _cloudUser,
+                  decoration: const InputDecoration(labelText: 'Логин облака', border: OutlineInputBorder()),
+                  onChanged: (v) => n.update(s.copyWith(cloudUser: v)),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _cloudPass,
+                  obscureText: true,
+                  decoration: const InputDecoration(labelText: 'Пароль облака', border: OutlineInputBorder()),
+                  onChanged: (v) => n.update(s.copyWith(cloudPassword: v)),
+                ),
+                const SizedBox(height: 6),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Автосинхронизация'),
+                  subtitle: const Text('Выгружать аккаунты при каждом изменении'),
+                  value: s.cloudAuto,
+                  onChanged: (v) => n.update(s.copyWith(cloudAuto: v)),
+                ),
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      try {
+                        final msg = await CloudService.test(CloudConfig(
+                            url: _cloudUrl.text, user: _cloudUser.text, password: _cloudPass.text));
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+                        }
+                      } catch (e) {
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Ошибка: $e')));
+                        }
+                      }
+                    },
+                    icon: const Icon(Icons.network_check),
+                    label: const Text('Проверить соединение'),
+                  ),
+                  FilledButton.tonalIcon(
+                    onPressed: () => Navigator.push(
+                        context, MaterialPageRoute(builder: (_) => const AccountsScreen())),
+                    icon: const Icon(Icons.people_outline),
+                    label: const Text('Список аккаунтов'),
+                  ),
+                ]),
+              ]),
+            ),
+          ),
           Card(
             child: ListTile(
               leading: const Icon(Icons.system_update),
