@@ -108,6 +108,20 @@ class MessagesNotifier extends StateNotifier<MessagesState> {
     }
   }
 
+  void removeItem(MimeMessage m) {
+    final key = m.uid ?? m.sequenceId;
+    state = MessagesState(
+      items: state.items.where((e) => (e.uid ?? e.sequenceId) != key).toList(),
+      page: state.page,
+      hasMore: state.hasMore,
+    );
+  }
+
+  void markSeen(MimeMessage m, bool seen) {
+    m.isSeen = seen;
+    state = MessagesState(items: [...state.items], page: state.page, hasMore: state.hasMore);
+  }
+
   Future<void> refresh() => loadInitial();
 }
 
