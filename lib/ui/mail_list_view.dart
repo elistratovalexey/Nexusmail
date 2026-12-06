@@ -10,6 +10,7 @@ import 'screens/add_account_screen.dart';
 import 'screens/compose_screen.dart';
 import 'screens/message_view_screen.dart';
 import 'screens/settings_screen.dart';
+import 'screens/accounts_screen.dart';
 import 'screens/thread_screen.dart';
 
 String folderLabel(String path) {
@@ -337,7 +338,12 @@ class _Sidebar extends ConsumerWidget {
             onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AddAccountScreen())),
             icon: const Icon(Icons.add),
             label: const Text('Добавить'),
-          ),
+                    ),
+                    TextButton.icon(
+                      onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AccountsScreen())),
+                      icon: const Icon(Icons.people_outline),
+                      label: const Text('Аккаунты'),
+                    ),
           IconButton(
             tooltip: 'Удалить текущий аккаунт',
             icon: const Icon(Icons.delete_outline),

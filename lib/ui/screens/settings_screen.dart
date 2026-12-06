@@ -4,6 +4,8 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../providers/mail_providers.dart';
 import '../../providers/settings_providers.dart';
 import '../../services/update_service.dart';
+import '../../services/cloud_service.dart';
+import 'accounts_screen.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -13,17 +15,27 @@ class SettingsScreen extends ConsumerStatefulWidget {
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   late TextEditingController _sig;
+  late TextEditingController _cloudUrl;
+  late TextEditingController _cloudUser;
+  late TextEditingController _cloudPass;
   bool _checking = false;
 
   @override
   void initState() {
     super.initState();
-    _sig = TextEditingController(text: ref.read(settingsProvider).signature);
+    final st = ref.read(settingsProvider);
+    _sig = TextEditingController(text: st.signature);
+    _cloudUrl = TextEditingController(text: st.cloudUrl);
+    _cloudUser = TextEditingController(text: st.cloudUser);
+    _cloudPass = TextEditingController(text: st.cloudPassword);
   }
 
   @override
   void dispose() {
     _sig.dispose();
+    _cloudUrl.dispose();
+    _cloudUser.dispose();
+    _cloudPass.dispose();
     super.dispose();
   }
 
@@ -125,6 +137,23 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   onChanged: (v) => v == null ? null : n.update(s.copyWith(themeMode: v)),
                 ),
               ),
+              const Divider(height: 1),
+              ListTile(
+                leading: const Icon(Icons.chrome_reader_mode),
+                title: const Text('Тема области чтения'),
+                subtitle: const Text('Отдельно от темы приложения'),
+                trailing: DropdownButton<ThemeMode>(
+                  value: s.readerThemeMode,
+                  underline: const SizedBox.shrink(),
+                  items: const [
+                    DropdownMenuItem(value: ThemeMode.system, child: Text('Как в приложении')),
+                    DropdownMenuItem(value: ThemeMode.light, child: Text('Светлая')),
+                    DropdownMenuItem(value: ThemeMode.dark, child: Text('Тёмная')),
+                  ],
+                  onChanged: (v) => v == null ? null : n.update(s.copyWith(readerThemeMode: v)),
+                ),
+              ),
+
               const Divider(height: 1),
               ListTile(
                 leading: const Icon(Icons.format_list_numbered),

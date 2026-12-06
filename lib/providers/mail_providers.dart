@@ -340,6 +340,37 @@ class AccountsNotifier extends StateNotifier<List<NexusMailAccount>> {
     StorageService.saveAccounts(state);
   }
 
+
+  void upsertAccount(NexusMailAccount a) {
+    final i = state.indexWhere((e) => e.id == a.id);
+    state = i >= 0
+        ? [...state.sublist(0, i), a, ...state.sublist(i + 1)]
+        : [...state, a];
+    StorageService.saveAccounts(state);
+  }
+
+  int mergeCloud(List<NexusMailAccount> incoming) {
+    final byEmail = <String, NexusMailAccount>{};
+    for (final a in state) {
+      byEmail[a.email.toLowerCase()] = a;
+    }
+    var changed = 0;
+    for (final c in incoming) {
+      final key = c.email.toLowerCase();
+      final local = byEmail[key];
+      if (local == null) {
+        byEmail[key] = c;
+        changed++;
+      } else {
+        byEmail[key] = c.copyWith(id: local.id, password: local.password);
+        changed++;
+      }
+    }
+    state = byEmail.values.toList();
+    StorageService.saveAccounts(state);
+    return changed;
+  }
+
   void removeAccount(String id) {
     state = state.where((e) => e.id != id).toList();
     StorageService.saveAccounts(state);

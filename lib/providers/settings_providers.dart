@@ -4,6 +4,7 @@ import '../services/prefs_service.dart';
 
 class AppSettings {
   final ThemeMode themeMode;
+  final ThemeMode readerThemeMode;
   final int pageSize;
   final int pollSeconds;
   final bool newestFirst;
@@ -11,9 +12,14 @@ class AppSettings {
   final String signature;
   final String sortField;
   final bool groupByThread;
+  final String cloudUrl;
+  final String cloudUser;
+  final String cloudPassword;
+  final bool cloudAuto;
 
   const AppSettings({
     this.themeMode = ThemeMode.system,
+    this.readerThemeMode = ThemeMode.system,
     this.pageSize = 30,
     this.pollSeconds = 60,
     this.newestFirst = true,
@@ -21,10 +27,15 @@ class AppSettings {
     this.signature = '',
     this.sortField = 'date',
     this.groupByThread = false,
+    this.cloudUrl = '',
+    this.cloudUser = '',
+    this.cloudPassword = '',
+    this.cloudAuto = false,
   });
 
   AppSettings copyWith({
     ThemeMode? themeMode,
+    ThemeMode? readerThemeMode,
     int? pageSize,
     int? pollSeconds,
     bool? newestFirst,
@@ -32,9 +43,14 @@ class AppSettings {
     String? signature,
     String? sortField,
     bool? groupByThread,
+    String? cloudUrl,
+    String? cloudUser,
+    String? cloudPassword,
+    bool? cloudAuto,
   }) =>
       AppSettings(
         themeMode: themeMode ?? this.themeMode,
+        readerThemeMode: readerThemeMode ?? this.readerThemeMode,
         pageSize: pageSize ?? this.pageSize,
         pollSeconds: pollSeconds ?? this.pollSeconds,
         newestFirst: newestFirst ?? this.newestFirst,
@@ -42,10 +58,15 @@ class AppSettings {
         signature: signature ?? this.signature,
         sortField: sortField ?? this.sortField,
         groupByThread: groupByThread ?? this.groupByThread,
+        cloudUrl: cloudUrl ?? this.cloudUrl,
+        cloudUser: cloudUser ?? this.cloudUser,
+        cloudPassword: cloudPassword ?? this.cloudPassword,
+        cloudAuto: cloudAuto ?? this.cloudAuto,
       );
 
   Map<String, dynamic> toJson() => {
         'theme': themeMode.index,
+        'readerTheme': readerThemeMode.index,
         'pageSize': pageSize,
         'poll': pollSeconds,
         'newest': newestFirst,
@@ -53,12 +74,21 @@ class AppSettings {
         'signature': signature,
         'sortField': sortField,
         'thread': groupByThread,
+        'cloudUrl': cloudUrl,
+        'cloudUser': cloudUser,
+        'cloudPassword': cloudPassword,
+        'cloudAuto': cloudAuto,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> j) {
-    final t = (j['theme'] as int?) ?? ThemeMode.system.index;
+    ThemeMode mode(dynamic v, ThemeMode def) {
+      final i = (v as int?) ?? def.index;
+      return ThemeMode.values[i.clamp(0, ThemeMode.values.length - 1)];
+    }
+
     return AppSettings(
-      themeMode: ThemeMode.values[t.clamp(0, ThemeMode.values.length - 1)],
+      themeMode: mode(j['theme'], ThemeMode.system),
+      readerThemeMode: mode(j['readerTheme'], ThemeMode.system),
       pageSize: (j['pageSize'] as int?) ?? 30,
       pollSeconds: (j['poll'] as int?) ?? 60,
       newestFirst: (j['newest'] as bool?) ?? true,
@@ -66,6 +96,10 @@ class AppSettings {
       signature: (j['signature'] ?? '') as String,
       sortField: (j['sortField'] ?? 'date') as String,
       groupByThread: (j['thread'] as bool?) ?? false,
+      cloudUrl: (j['cloudUrl'] ?? '') as String,
+      cloudUser: (j['cloudUser'] ?? '') as String,
+      cloudPassword: (j['cloudPassword'] ?? '') as String,
+      cloudAuto: (j['cloudAuto'] as bool?) ?? false,
     );
   }
 }
