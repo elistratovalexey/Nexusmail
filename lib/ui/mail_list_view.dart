@@ -675,9 +675,12 @@ class _MessagesPaneState extends ConsumerState<_MessagesPane> {
                       _toggle(msg);
                       return;
                     }
-                    if (isWide) {
-                      ref.read(selectedMessageProvider.notifier).state = msg;
-                    } else {
+                    if (!msg.isSeen) {
+                                ref.read(messagesProvider.notifier).markSeenBulk({msgKey(msg)}, true);
+                              }
+                              if (isWide) {
+                                ref.read(selectedMessageProvider.notifier).state = msg;
+                              } else {
                       Navigator.push(context,
                           MaterialPageRoute(builder: (_) => MessageViewScreen(message: msg, folderPath: folder)));
                     }
