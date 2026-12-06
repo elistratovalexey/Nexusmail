@@ -16,6 +16,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
   final _subject = TextEditingController();
   final _body = TextEditingController();
   bool _sending = false;
+  bool _saving = false;
 
   @override
   void initState() {
@@ -35,6 +36,21 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
   String get _title {
     if (widget.original == null) return 'Новое письмо';
     return widget.isForward ? 'Переслать' : 'Ответить';
+  }
+
+  Future<void> _saveDraft() async {
+    setState(() => _saving = true);
+    try {
+      await ref.read(mailServiceProvider).saveDraft(to: _to.text, subject: _subject.text, body: _body.text);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Черновик сохранён')));
+        Navigator.pop(context);
+      }
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Ошибка: $e')));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   Future<void> _send() async {
@@ -71,10 +87,18 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
         title: Text(_title),
         actions: [
           IconButton(
+            tooltip: 'Сохранить черновик',
+            icon: _saving
+                ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.save_outlined),
+            onPressed: (_sending || _saving) ? null : _saveDraft,
+          ),
+          IconButton(
+            tooltip: 'Отправить',
             icon: _sending
                 ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
                 : const Icon(Icons.send),
-            onPressed: _sending ? null : _send,
+            onPressed: (_sending || _saving) ? null : _send,
           ),
         ],
       ),

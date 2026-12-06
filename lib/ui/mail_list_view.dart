@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:enough_mail/enough_mail.dart';
 import '../models/account.dart';
 import '../providers/mail_providers.dart';
 import 'screens/add_account_screen.dart';
@@ -7,23 +8,37 @@ import 'screens/compose_screen.dart';
 import 'screens/message_view_screen.dart';
 
 String folderLabel(String path) {
-  final p = path.toLowerCase();
-  if (p == 'inbox') return 'Входящие';
-  if (p.contains('sent')) return 'Отправленные';
-  if (p.contains('draft')) return 'Черновики';
-  if (p.contains('trash') || p.contains('deleted')) return 'Корзина';
-  if (p.contains('junk') || p.contains('spam')) return 'Спам';
-  return path;
+  var p = path;
+  if (p.toUpperCase().startsWith('INBOX/')) p = p.substring(6);
+  final l = p.toLowerCase();
+  if (l == 'inbox') return 'Входящие';
+  if (l.contains('sent') || l.contains('отправ')) return 'Отправленные';
+  if (l.contains('draft') || l.contains('чернов')) return 'Черновики';
+  if (l.contains('trash') || l.contains('deleted') || l.contains('корзин')) return 'Корзина';
+  if (l.contains('junk') || l.contains('spam') || l.contains('спам')) return 'Спам';
+  if (l == 'notes') return 'Заметки';
+  if (l == 'social') return 'Соцсети';
+  if (l == 'newsletters') return 'Рассылки';
+  if (l == 'news') return 'Новости';
+  if (l == 'receipts') return 'Чеки';
+  return p;
 }
 
 IconData folderIcon(String path) {
-  final p = path.toLowerCase();
-  if (p == 'inbox') return Icons.inbox;
-  if (p.contains('sent')) return Icons.send;
-  if (p.contains('draft')) return Icons.drafts;
-  if (p.contains('trash') || p.contains('deleted')) return Icons.delete;
-  if (p.contains('junk') || p.contains('spam')) return Icons.report;
+  final l = path.toLowerCase();
+  if (l == 'inbox') return Icons.inbox;
+  if (l.contains('sent')) return Icons.send;
+  if (l.contains('draft')) return Icons.drafts;
+  if (l.contains('trash') || l.contains('deleted')) return Icons.delete;
+  if (l.contains('junk') || l.contains('spam')) return Icons.report;
+  if (l.contains('social')) return Icons.people;
+  if (l.contains('news')) return Icons.newspaper;
+  if (l.contains('receipt')) return Icons.receipt_long;
   return Icons.folder;
+}
+
+void _toast(BuildContext context, String text) {
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 }
 
 class AdaptiveMailList extends ConsumerWidget {
@@ -88,7 +103,12 @@ class AdaptiveMailList extends ConsumerWidget {
       appBar: AppBar(
         title: Text(title),
         actions: [
-          Center(child: Padding(padding: const EdgeInsets.only(right: 12), child: Text('v$version', style: const TextStyle(fontSize: 12, color: Colors.grey)))),
+          Center(
+            child: Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: Text('v$version', style: const TextStyle(fontSize: 12, color: Colors.grey)),
+            ),
+          ),
         ],
       ),
       drawer: const Drawer(child: _Sidebar()),
@@ -110,9 +130,7 @@ class _Sidebar extends ConsumerWidget {
       ref.read(selectedFolderPathProvider.notifier).state = null;
       ref.invalidate(foldersProvider);
     } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Ошибка: $e')));
-      }
+      if (context.mounted) _toast(context, 'Ошибка: $e');
     }
   }
 
@@ -122,7 +140,6 @@ class _Sidebar extends ConsumerWidget {
     final current = ref.watch(currentAccountProvider);
     final foldersAsync = ref.watch(foldersProvider);
     final selected = ref.watch(selectedFolderPathProvider);
-    final version = ref.watch(appVersionProvider).asData?.value ?? '';
     final isWide = MediaQuery.of(context).size.width > 800;
 
     void openFolder(String p) {
@@ -134,7 +151,7 @@ class _Sidebar extends ConsumerWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Padding(
           padding: const EdgeInsets.all(16),
-          child: Text('NexusMail v$version', style: Theme.of(context).textTheme.titleLarge),
+          child: Text('NexusMail', style: Theme.of(context).textTheme.titleLarge),
         ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -203,6 +220,77 @@ class _MessagesPane extends ConsumerWidget {
   final double width;
   const _MessagesPane({required this.width});
 
+  Future<void> _actions(BuildContext context, WidgetRef ref, MimeMessage msg) async {
+    final folder = ref.read(selectedFolderPathProvider);
+    final service = ref.read(mailServiceProvider);
+    final notifier = ref.read(messagesProvider.notifier);
+
+    await showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(
+            leading: Icon(msg.isSeen ? Icons.mark_email_unread : Icons.mark_email_read),
+            title: Text(msg.isSeen ? 'Отметить непрочитанным' : 'Отметить прочитанным'),
+            onTap: () async {
+              Navigator.pop(ctx);
+              try {
+                await service.setSeen(msg, !msg.isSeen, folderPath: folder);
+                notifier.markSeen(msg, !msg.isSeen);
+              } catch (e) {
+                if (context.mounted) _toast(context, 'Ошибка: $e');
+              }
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.drive_file_move),
+            title: const Text('Переместить в папку…'),
+            onTap: () async {
+              Navigator.pop(ctx);
+              final folders = ref.read(foldersProvider).asData?.value ?? <Mailbox>[];
+              if (!context.mounted) return;
+              final target = await showDialog<Mailbox>(
+                context: context,
+                builder: (dctx) => SimpleDialog(
+                  title: const Text('Выберите папку'),
+                  children: folders
+                      .where((f) => f.path != folder)
+                      .map((f) => SimpleDialogOption(
+                            onPressed: () => Navigator.pop(dctx, f),
+                            child: Text(folderLabel(f.path)),
+                          ))
+                      .toList(),
+                ),
+              );
+              if (target == null) return;
+              try {
+                await service.moveToFolder(msg, target, folderPath: folder);
+                notifier.removeItem(msg);
+                if (context.mounted) _toast(context, 'Перемещено в «${folderLabel(target.path)}»');
+              } catch (e) {
+                if (context.mounted) _toast(context, 'Ошибка: $e');
+              }
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.delete),
+            title: const Text('Удалить (в корзину)'),
+            onTap: () async {
+              Navigator.pop(ctx);
+              try {
+                await service.removeMessage(msg, folderPath: folder);
+                notifier.removeItem(msg);
+                if (context.mounted) _toast(context, 'Письмо удалено');
+              } catch (e) {
+                if (context.mounted) _toast(context, 'Ошибка: $e');
+              }
+            },
+          ),
+        ]),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(messagesProvider);
@@ -258,6 +346,7 @@ class _MessagesPane extends ConsumerWidget {
                   context,
                   MaterialPageRoute(builder: (_) => MessageViewScreen(message: msg, folderPath: folder)),
                 ),
+                onLongPress: () => _actions(context, ref, msg),
                 leading: CircleAvatar(child: Text(label.isNotEmpty ? label[0] : '?')),
                 title: Text(subjectOf(msg),
                     maxLines: 1,
@@ -291,7 +380,8 @@ class _MessagesPane extends ConsumerWidget {
           padding: const EdgeInsets.symmetric(horizontal: 12),
           child: Align(
             alignment: Alignment.centerLeft,
-            child: Text('Загружено писем: ${state.items.length}', style: const TextStyle(fontSize: 12, color: Colors.grey)),
+            child: Text('Загружено: ${state.items.length} · долгое нажатие = действия',
+                style: const TextStyle(fontSize: 12, color: Colors.grey)),
           ),
         ),
         Expanded(child: content),

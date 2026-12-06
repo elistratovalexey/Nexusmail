@@ -61,6 +61,49 @@ class MailService {
     return _client!.fetchMessageContents(message, markAsSeen: true);
   }
 
+  Future<void> setSeen(MimeMessage message, bool seen, {String? folderPath}) async {
+    if (!isConnected) throw Exception('Not connected');
+    await _select(folderPath);
+    await _client!.flagMessage(message, isSeen: seen);
+  }
+
+  Future<void> removeMessage(MimeMessage message, {String? folderPath}) async {
+    if (!isConnected) throw Exception('Not connected');
+    await _select(folderPath);
+    final folders = await _client!.listMailboxes();
+    Mailbox? trash;
+    for (final f in folders) {
+      final p = f.path.toLowerCase();
+      if (p.contains('trash') || p.contains('deleted') || p.contains('корзин')) {
+        trash = f;
+        break;
+      }
+    }
+    await _select(folderPath);
+    if (trash != null) {
+      await _client!.moveMessage(message, trash);
+    } else {
+      await _client!.deleteMessage(message);
+    }
+  }
+
+  Future<void> moveToFolder(MimeMessage message, Mailbox target, {String? folderPath}) async {
+    if (!isConnected) throw Exception('Not connected');
+    await _select(folderPath);
+    await _client!.moveMessage(message, target);
+  }
+
+  Future<void> saveDraft({required String to, required String subject, required String body}) async {
+    if (!isConnected || _currentAccount == null) throw Exception('Not connected');
+    final builder = MessageBuilder()
+      ..from = [_from]
+      ..subject = subject
+      ..text = body;
+    if (to.trim().isNotEmpty) builder.to = [MailAddress('', to.trim())];
+    final msg = builder.buildMimeMessage();
+    await _client!.saveDraftMessage(msg);
+  }
+
   Future<void> sendEmail({required String to, required String subject, required String body}) async {
     if (!isConnected || _currentAccount == null) throw Exception('Not connected');
     final builder = MessageBuilder()
