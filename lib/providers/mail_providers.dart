@@ -44,6 +44,7 @@ final selectedMessageProvider = StateProvider<MimeMessage?>((ref) => null);
 final selectionModeProvider = StateProvider<bool>((ref) => false);
 final selectedIdsProvider = StateProvider<Set<String>>((ref) => <String>{});
 final bulkBusyProvider = StateProvider<bool>((ref) => false);
+final starredOnlyProvider = StateProvider<bool>((ref) => false);
 
 final foldersProvider = FutureProvider<List<Mailbox>>((ref) async {
   final account = ref.watch(currentAccountProvider);
@@ -125,13 +126,7 @@ class MessagesNotifier extends StateNotifier<MessagesState> {
     try {
       final list = await _service.fetchPage(folderPath: _folder, page: 1, pageSize: _pageSize);
       if (!mounted) return;
-      state = state.copyWith(
-        items: list,
-        cached: const [],
-        page: 1,
-        hasMore: list.length >= _pageSize,
-        loading: false,
-      );
+      state = state.copyWith(items: list, cached: const [], page: 1, hasMore: list.length >= _pageSize, loading: false);
       _persist(list);
     } catch (e) {
       final cached = await PrefsService.loadCache(_accountId, _folder ?? 'INBOX');
@@ -190,6 +185,14 @@ class MessagesNotifier extends StateNotifier<MessagesState> {
     _persist(state.items);
   }
 
+  void markFlaggedBulk(Set<String> keys, bool flagged) {
+    for (final m in state.items) {
+      if (keys.contains(msgKey(m))) m.isFlagged = flagged;
+    }
+    state = state.copyWith(items: [...state.items]);
+    _persist(state.items);
+  }
+
   Future<void> refresh() => loadInitial();
 }
 
@@ -208,8 +211,10 @@ final messagesProvider = StateNotifierProvider<MessagesNotifier, MessagesState>(
 final visibleMessagesProvider = Provider<List<MimeMessage>>((ref) {
   final state = ref.watch(messagesProvider);
   final newest = ref.watch(settingsProvider.select((s) => s.newestFirst));
+  final starredOnly = ref.watch(starredOnlyProvider);
   final q = ref.watch(searchQueryProvider).trim().toLowerCase();
   var list = state.items;
+  if (starredOnly) list = list.where((m) => m.isFlagged).toList();
   if (q.isNotEmpty) {
     list = list.where((m) {
       final s = subjectOf(m).toLowerCase();
@@ -224,6 +229,10 @@ final visibleMessagesProvider = Provider<List<MimeMessage>>((ref) {
 
 final unreadCountProvider = Provider<int>((ref) {
   return ref.watch(messagesProvider).items.where((m) => !m.isSeen).length;
+});
+
+final flaggedCountProvider = Provider<int>((ref) {
+  return ref.watch(messagesProvider).items.where((m) => m.isFlagged).length;
 });
 
 class AccountsNotifier extends StateNotifier<List<NexusMailAccount>> {

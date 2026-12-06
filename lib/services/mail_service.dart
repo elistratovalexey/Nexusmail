@@ -91,6 +91,14 @@ class MailService {
     }
   }
 
+  Future<void> setFlaggedBulk(List<MimeMessage> messages, bool flagged, {String? folderPath}) async {
+    if (!isConnected) throw Exception('Not connected');
+    await _select(folderPath);
+    for (final m in messages) {
+      await _client!.flagMessage(m, isFlagged: flagged);
+    }
+  }
+
   Future<void> removeBulk(List<MimeMessage> messages, {String? folderPath}) async {
     if (!isConnected) throw Exception('Not connected');
     final trash = await _findTrash();

@@ -33,6 +33,16 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
 
   bool get _isDraft => (widget.folderPath ?? '').toLowerCase().contains('draft');
 
+  bool get _flagged => (_loaded ?? widget.message).isFlagged;
+
+  void _closeIfNeeded() {
+    if (widget.embedded) {
+      ref.read(selectedMessageProvider.notifier).state = null;
+    } else if (mounted) {
+      Navigator.pop(context);
+    }
+  }
+
   Future<void> _editDraft() async {
     await Navigator.push(
       context,
@@ -41,6 +51,61 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
     if (!mounted) return;
     ref.read(messagesProvider.notifier).refresh();
     if (widget.embedded) ref.read(selectedMessageProvider.notifier).state = null;
+  }
+
+  Future<void> _toggleStar() async {
+    final target = !_flagged;
+    final keys = {msgKey(widget.message)};
+    try {
+      await ref.read(mailServiceProvider).setFlaggedBulk([widget.message], target, folderPath: widget.folderPath);
+      ref.read(messagesProvider.notifier).markFlaggedBulk(keys, target);
+      if (mounted) setState(() {});
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Ошибка: $e')));
+    }
+  }
+
+  Future<void> _markUnread() async {
+    final keys = {msgKey(widget.message)};
+    try {
+      await ref.read(mailServiceProvider).setSeenBulk([widget.message], false, folderPath: widget.folderPath);
+      ref.read(messagesProvider.notifier).markSeenBulk(keys, false);
+      _closeIfNeeded();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Ошибка: $e')));
+    }
+  }
+
+  Future<void> _move() async {
+    final folders = ref.read(foldersProvider).asData?.value ?? <Mailbox>[];
+    final target = await showDialog<Mailbox>(
+      context: context,
+      builder: (dctx) => SimpleDialog(
+        title: const Text('Переместить в папку'),
+        children: folders
+            .where((f) => f.path != widget.folderPath)
+            .map((f) => SimpleDialogOption(onPressed: () => Navigator.pop(dctx, f), child: Text(f.path)))
+            .toList(),
+      ),
+    );
+    if (target == null) return;
+    try {
+      await ref.read(mailServiceProvider).moveBulk([widget.message], target, folderPath: widget.folderPath);
+      ref.read(messagesProvider.notifier).removeItems({msgKey(widget.message)});
+      _closeIfNeeded();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Ошибка: $e')));
+    }
+  }
+
+  Future<void> _delete() async {
+    try {
+      await ref.read(mailServiceProvider).removeBulk([widget.message], folderPath: widget.folderPath);
+      ref.read(messagesProvider.notifier).removeItems({msgKey(widget.message)});
+      _closeIfNeeded();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Ошибка: $e')));
+    }
   }
 
   String _size(int? b) {
@@ -77,11 +142,7 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final m = widget.message;
-    final from = senderOf(m);
-
+  List<Widget> _actions() {
     final replyBtn = IconButton(
       tooltip: 'Ответить',
       icon: const Icon(Icons.reply),
@@ -97,11 +158,33 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
           : () => Navigator.push(
               context, MaterialPageRoute(builder: (_) => ComposeScreen(original: _loaded, isForward: true))),
     );
-    final editBtn = IconButton(
-      tooltip: 'Редактировать черновик',
-      icon: const Icon(Icons.edit_note),
-      onPressed: (_loaded == null || !_isDraft) ? null : _editDraft,
+    final starBtn = IconButton(
+      tooltip: _flagged ? 'Убрать звезду' : 'В избранное',
+      icon: Icon(_flagged ? Icons.star : Icons.star_border, color: _flagged ? Colors.amber : null),
+      onPressed: _busy ? null : _toggleStar,
     );
+    final moreBtn = PopupMenuButton<String>(
+      tooltip: 'Ещё',
+      onSelected: (v) {
+        if (v == 'unread') _markUnread();
+        if (v == 'move') _move();
+        if (v == 'delete') _delete();
+        if (v == 'edit') _editDraft();
+      },
+      itemBuilder: (ctx) => [
+        if (_isDraft) const PopupMenuItem(value: 'edit', child: Text('Редактировать черновик')),
+        const PopupMenuItem(value: 'unread', child: Text('Отметить непрочитанным')),
+        const PopupMenuItem(value: 'move', child: Text('Переместить…')),
+        const PopupMenuItem(value: 'delete', child: Text('Удалить')),
+      ],
+    );
+    return [replyBtn, fwdBtn, starBtn, moreBtn];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final m = widget.message;
+    final from = senderOf(m);
 
     final content = FutureBuilder<MimeMessage>(
       future: _full,
@@ -118,7 +201,10 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
           SingleChildScrollView(
             padding: const EdgeInsets.all(16),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(subjectOf(m), style: Theme.of(context).textTheme.headlineSmall),
+              Row(children: [
+                Expanded(child: Text(subjectOf(m), style: Theme.of(context).textTheme.headlineSmall)),
+                if (msg.isFlagged) const Icon(Icons.star, color: Colors.amber),
+              ]),
               const SizedBox(height: 8),
               Text('От: ${from?.personalName ?? ''} <${from?.email ?? ''}>'),
               Text('Дата: ${dateTextOf(m)}'),
@@ -154,9 +240,7 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
     if (widget.embedded) {
       return Column(children: [
         Row(children: [
-          replyBtn,
-          fwdBtn,
-          if (_isDraft) editBtn,
+          ..._actions(),
           const Spacer(),
           IconButton(
             tooltip: 'Закрыть',
@@ -170,10 +254,7 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
     }
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(subjectOf(m)),
-        actions: [replyBtn, fwdBtn, if (_isDraft) editBtn],
-      ),
+      appBar: AppBar(title: Text(subjectOf(m)), actions: _actions()),
       body: content,
     );
   }
