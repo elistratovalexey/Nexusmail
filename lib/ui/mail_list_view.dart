@@ -400,54 +400,97 @@ class _MessagesPaneState extends ConsumerState<_MessagesPane> {
     return ref.read(messagesProvider).items.where((m) => ids.contains(msgKey(m))).toList();
   }
 
-  Future<void> _markAllRead() async {
-    final msgs = ref.read(messagesProvider).items.where((m) => !m.isSeen).toList();
-    if (msgs.isEmpty) return;
-    final keys = msgs.map(msgKey).toSet();
+  Future<void> _run(void Function() done, Future<void> Function() task, String okText) async {
     ref.read(bulkBusyProvider.notifier).state = true;
     try {
-      await ref.read(mailServiceProvider).setSeenBulk(msgs, true, folderPath: ref.read(selectedFolderPathProvider));
-      ref.read(messagesProvider.notifier).markSeenBulk(keys, true);
-      if (mounted) _toast(context, 'Отмечено прочитанными: ${msgs.length}');
+      await task();
+      done();
+      if (mounted && okText.isNotEmpty) _toast(context, okText);
     } catch (e) {
       if (mounted) _toast(context, 'Ошибка: $e');
     } finally {
       ref.read(bulkBusyProvider.notifier).state = false;
     }
+  }
+
+  Future<void> _markAllRead() async {
+    final msgs = ref.read(messagesProvider).items.where((m) => !m.isSeen).toList();
+    if (msgs.isEmpty) return;
+    final keys = msgs.map(msgKey).toSet();
+    await _run(
+      () => _exitSelection(ref),
+      () => ref.read(mailServiceProvider).setSeenBulk(msgs, true, folderPath: ref.read(selectedFolderPathProvider)).then(
+            (_) => ref.read(messagesProvider.notifier).markSeenBulk(keys, true),
+          ),
+      'Отмечено прочитанными: ${msgs.length}',
+    );
+  }
+
+  Future<void> _deleteOne(MimeMessage msg) async {
+    final keys = {msgKey(msg)};
+    await _run(
+      () {
+        ref.read(messagesProvider.notifier).removeItems(keys);
+        if (msgKey(ref.read(selectedMessageProvider) ?? msg) == msgKey(msg)) {
+          ref.read(selectedMessageProvider.notifier).state = null;
+        }
+      },
+      () => ref.read(mailServiceProvider).removeBulk([msg], folderPath: ref.read(selectedFolderPathProvider)),
+      '',
+    );
+  }
+
+  Future<void> _toggleSeenOne(MimeMessage msg) async {
+    final keys = {msgKey(msg)};
+    final seen = !msg.isSeen;
+    await _run(
+      () => ref.read(messagesProvider.notifier).markSeenBulk(keys, seen),
+      () => ref.read(mailServiceProvider).setSeenBulk([msg], seen, folderPath: ref.read(selectedFolderPathProvider)),
+      '',
+    );
   }
 
   Future<void> _bulkSeen(bool seen) async {
     final msgs = _selected();
     if (msgs.isEmpty) return;
     final ids = ref.read(selectedIdsProvider);
-    ref.read(bulkBusyProvider.notifier).state = true;
-    try {
-      await ref.read(mailServiceProvider).setSeenBulk(msgs, seen, folderPath: ref.read(selectedFolderPathProvider));
-      ref.read(messagesProvider.notifier).markSeenBulk(ids, seen);
-      _exitSelection(ref);
-    } catch (e) {
-      if (mounted) _toast(context, 'Ошибка: $e');
-    } finally {
-      ref.read(bulkBusyProvider.notifier).state = false;
-    }
+    await _run(
+      () {
+        ref.read(messagesProvider.notifier).markSeenBulk(ids, seen);
+        _exitSelection(ref);
+      },
+      () => ref.read(mailServiceProvider).setSeenBulk(msgs, seen, folderPath: ref.read(selectedFolderPathProvider)),
+      '',
+    );
+  }
+
+  Future<void> _bulkFlag(bool flagged) async {
+    final msgs = _selected();
+    if (msgs.isEmpty) return;
+    final ids = ref.read(selectedIdsProvider);
+    await _run(
+      () {
+        ref.read(messagesProvider.notifier).markFlaggedBulk(ids, flagged);
+        _exitSelection(ref);
+      },
+      () => ref.read(mailServiceProvider).setFlaggedBulk(msgs, flagged, folderPath: ref.read(selectedFolderPathProvider)),
+      flagged ? 'Добавлено в избранное' : 'Убрано из избранного',
+    );
   }
 
   Future<void> _bulkDelete() async {
     final msgs = _selected();
     if (msgs.isEmpty) return;
     final ids = ref.read(selectedIdsProvider);
-    ref.read(bulkBusyProvider.notifier).state = true;
-    try {
-      await ref.read(mailServiceProvider).removeBulk(msgs, folderPath: ref.read(selectedFolderPathProvider));
-      ref.read(messagesProvider.notifier).removeItems(ids);
-      ref.read(selectedMessageProvider.notifier).state = null;
-      _exitSelection(ref);
-      if (mounted) _toast(context, 'Удалено: ${msgs.length}');
-    } catch (e) {
-      if (mounted) _toast(context, 'Ошибка: $e');
-    } finally {
-      ref.read(bulkBusyProvider.notifier).state = false;
-    }
+    await _run(
+      () {
+        ref.read(messagesProvider.notifier).removeItems(ids);
+        ref.read(selectedMessageProvider.notifier).state = null;
+        _exitSelection(ref);
+      },
+      () => ref.read(mailServiceProvider).removeBulk(msgs, folderPath: ref.read(selectedFolderPathProvider)),
+      'Удалено: ${msgs.length}',
+    );
   }
 
   Future<void> _bulkMove() async {
@@ -461,27 +504,21 @@ class _MessagesPaneState extends ConsumerState<_MessagesPane> {
         title: const Text('Переместить в папку'),
         children: folders
             .where((f) => f.path != folder)
-            .map((f) => SimpleDialogOption(
-                  onPressed: () => Navigator.pop(dctx, f),
-                  child: Text(folderLabel(f.path)),
-                ))
+            .map((f) => SimpleDialogOption(onPressed: () => Navigator.pop(dctx, f), child: Text(folderLabel(f.path))))
             .toList(),
       ),
     );
     if (target == null) return;
     final ids = ref.read(selectedIdsProvider);
-    ref.read(bulkBusyProvider.notifier).state = true;
-    try {
-      await ref.read(mailServiceProvider).moveBulk(msgs, target, folderPath: folder);
-      ref.read(messagesProvider.notifier).removeItems(ids);
-      ref.read(selectedMessageProvider.notifier).state = null;
-      _exitSelection(ref);
-      if (mounted) _toast(context, 'Перемещено: ${msgs.length}');
-    } catch (e) {
-      if (mounted) _toast(context, 'Ошибка: $e');
-    } finally {
-      ref.read(bulkBusyProvider.notifier).state = false;
-    }
+    await _run(
+      () {
+        ref.read(messagesProvider.notifier).removeItems(ids);
+        ref.read(selectedMessageProvider.notifier).state = null;
+        _exitSelection(ref);
+      },
+      () => ref.read(mailServiceProvider).moveBulk(msgs, target, folderPath: folder),
+      'Перемещено: ${msgs.length}',
+    );
   }
 
   @override
@@ -491,6 +528,8 @@ class _MessagesPaneState extends ConsumerState<_MessagesPane> {
     final state = ref.watch(messagesProvider);
     final visible = ref.watch(visibleMessagesProvider);
     final unread = ref.watch(unreadCountProvider);
+    final flaggedCount = ref.watch(flaggedCountProvider);
+    final starredOnly = ref.watch(starredOnlyProvider);
     final folder = ref.watch(selectedFolderPathProvider);
     final notifier = ref.read(messagesProvider.notifier);
     final selectionMode = ref.watch(selectionModeProvider);
@@ -534,47 +573,74 @@ class _MessagesPaneState extends ConsumerState<_MessagesPane> {
               final label = from?.personalName ?? from?.email ?? '?';
               final k = msgKey(msg);
               final checked = ids.contains(k);
-              return ListTile(
-                dense: compact,
-                visualDensity: compact ? VisualDensity.compact : VisualDensity.standard,
-                selected: selectionMode ? checked : (opened != null && msgKey(opened) == k),
-                selectedTileColor: cs.primaryContainer,
-                leading: selectionMode
-                    ? Checkbox(value: checked, onChanged: (_) => _toggle(msg))
-                    : CircleAvatar(
-                        radius: compact ? 14 : 20,
-                        backgroundColor: msg.isSeen ? cs.surfaceContainerHighest : cs.primary,
-                        child: Text(
-                          label.isNotEmpty ? label[0].toUpperCase() : '?',
-                          style: TextStyle(
-                            color: msg.isSeen ? cs.onSurface : cs.onPrimary,
-                            fontWeight: FontWeight.bold,
-                            fontSize: compact ? 12 : 15,
+              return Dismissible(
+                key: ValueKey('swipe_$k'),
+                direction: DismissDirection.horizontal,
+                confirmDismiss: (dir) async {
+                  if (dir == DismissDirection.endToStart) {
+                    await _deleteOne(msg);
+                  } else {
+                    await _toggleSeenOne(msg);
+                  }
+                  return false;
+                },
+                background: Container(
+                  color: cs.error,
+                  alignment: Alignment.centerRight,
+                  padding: const EdgeInsets.only(right: 20),
+                  child: Icon(Icons.delete, color: cs.onError),
+                ),
+                secondaryBackground: Container(
+                  color: cs.tertiary,
+                  alignment: Alignment.centerLeft,
+                  padding: const EdgeInsets.only(left: 20),
+                  child: Icon(Icons.mark_email_unread, color: cs.onTertiary),
+                ),
+                child: ListTile(
+                  dense: compact,
+                  visualDensity: compact ? VisualDensity.compact : VisualDensity.standard,
+                  selected: selectionMode ? checked : (opened != null && msgKey(opened) == k),
+                  selectedTileColor: cs.primaryContainer,
+                  leading: selectionMode
+                      ? Checkbox(value: checked, onChanged: (_) => _toggle(msg))
+                      : CircleAvatar(
+                          radius: compact ? 14 : 20,
+                          backgroundColor: msg.isSeen ? cs.surfaceContainerHighest : cs.primary,
+                          child: Text(
+                            label.isNotEmpty ? label[0].toUpperCase() : '?',
+                            style: TextStyle(
+                              color: msg.isSeen ? cs.onSurface : cs.onPrimary,
+                              fontWeight: FontWeight.bold,
+                              fontSize: compact ? 12 : 15,
+                            ),
                           ),
                         ),
-                      ),
-                title: Text(subjectOf(msg),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontWeight: msg.isSeen ? FontWeight.normal : FontWeight.bold,
-                      fontSize: compact ? 13 : 15,
-                    )),
-                subtitle: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
-                trailing: Text(dateTextOf(msg), style: const TextStyle(fontSize: 11, color: Colors.grey)),
-                onTap: () {
-                  if (selectionMode) {
-                    _toggle(msg);
-                    return;
-                  }
-                  if (isWide) {
-                    ref.read(selectedMessageProvider.notifier).state = msg;
-                  } else {
-                    Navigator.push(context,
-                        MaterialPageRoute(builder: (_) => MessageViewScreen(message: msg, folderPath: folder)));
-                  }
-                },
-                onLongPress: () => _toggle(msg),
+                  title: Text(subjectOf(msg),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontWeight: msg.isSeen ? FontWeight.normal : FontWeight.bold,
+                        fontSize: compact ? 13 : 15,
+                      )),
+                  subtitle: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
+                  trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                    if (msg.isFlagged) const Padding(padding: EdgeInsets.only(right: 4), child: Icon(Icons.star, color: Colors.amber, size: 16)),
+                    Text(dateTextOf(msg), style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                  ]),
+                  onTap: () {
+                    if (selectionMode) {
+                      _toggle(msg);
+                      return;
+                    }
+                    if (isWide) {
+                      ref.read(selectedMessageProvider.notifier).state = msg;
+                    } else {
+                      Navigator.push(context,
+                          MaterialPageRoute(builder: (_) => MessageViewScreen(message: msg, folderPath: folder)));
+                    }
+                  },
+                  onLongPress: () => _toggle(msg),
+                ),
               );
             },
           ),
@@ -605,7 +671,7 @@ class _MessagesPaneState extends ConsumerState<_MessagesPane> {
         ]),
       );
     } else {
-      content = const Center(child: Text('Ничего не найдено'));
+      content = const Center(child: Text(starredOnly ? 'Нет избранных писем' : 'Ничего не найдено'));
     }
 
     return SizedBox(
@@ -625,6 +691,8 @@ class _MessagesPaneState extends ConsumerState<_MessagesPane> {
               else ...[
                 IconButton(tooltip: 'Прочитано', icon: const Icon(Icons.mark_email_read), onPressed: ids.isEmpty ? null : () => _bulkSeen(true)),
                 IconButton(tooltip: 'Непрочитано', icon: const Icon(Icons.mark_email_unread), onPressed: ids.isEmpty ? null : () => _bulkSeen(false)),
+                IconButton(tooltip: 'В избранное', icon: const Icon(Icons.star_border), onPressed: ids.isEmpty ? null : () => _bulkFlag(true)),
+                IconButton(tooltip: 'Убрать звезду', icon: const Icon(Icons.star), onPressed: ids.isEmpty ? null : () => _bulkFlag(false)),
                 IconButton(tooltip: 'Переместить', icon: const Icon(Icons.drive_file_move), onPressed: ids.isEmpty ? null : _bulkMove),
                 IconButton(tooltip: 'Удалить', icon: const Icon(Icons.delete), onPressed: ids.isEmpty ? null : _bulkDelete),
               ],
@@ -655,6 +723,14 @@ class _MessagesPaneState extends ConsumerState<_MessagesPane> {
                   child: Text('непрочитанных $unread', style: TextStyle(fontSize: 11, color: cs.onPrimary)),
                 ),
               const Spacer(),
+              IconButton(
+                tooltip: starredOnly ? 'Показать все письма' : 'Только избранные',
+                icon: Icon(starredOnly ? Icons.star : Icons.star_border, color: starredOnly ? Colors.amber : null),
+                iconSize: 20,
+                onPressed: (flaggedCount == 0 && !starredOnly)
+                    ? null
+                    : () => ref.read(starredOnlyProvider.notifier).state = !starredOnly,
+              ),
               IconButton(
                 tooltip: 'Отметить все прочитанными',
                 icon: const Icon(Icons.done_all),
