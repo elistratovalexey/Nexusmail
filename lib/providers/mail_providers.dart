@@ -273,6 +273,49 @@ final flaggedCountProvider = Provider<int>((ref) {
   return ref.watch(messagesProvider).items.where((m) => m.isFlagged).length;
 });
 
+String threadKey(MimeMessage m) {
+  var s = subjectOf(m).toLowerCase().trim();
+  s = s.replaceAll(RegExp(r'^((re|fwd|fw|ответ|пересылка)\s*:\s*)+'), '');
+  s = s.replaceAll(RegExp(r'\s+'), ' ').trim();
+  return s.isEmpty ? '(без темы)' : s;
+}
+
+class MailThread {
+  final String key;
+  final List<MimeMessage> messages;
+
+  MailThread(this.key, List<MimeMessage> source)
+      : messages = [...source]
+          ..sort((a, b) {
+            final da = dateOf(a);
+            final db = dateOf(b);
+            if (da == null && db == null) return 0;
+            if (da == null) return 1;
+            if (db == null) return -1;
+            return db.compareTo(da);
+          });
+
+  MimeMessage get latest => messages.first;
+  int get unread => messages.where((m) => !m.isSeen).length;
+  bool get flagged => messages.any((m) => m.isFlagged);
+
+  String get title {
+    final s = subjectOf(latest)
+        .replaceAll(RegExp(r'^((Re|Fwd|FW|Ответ|Пересылка)\s*:\s*)+', caseSensitive: false), '')
+        .trim();
+    return s.isEmpty ? '(без темы)' : s;
+  }
+}
+
+final threadsProvider = Provider<List<MailThread>>((ref) {
+  final list = ref.watch(visibleMessagesProvider);
+  final map = <String, List<MimeMessage>>{};
+  for (final m in list) {
+    map.putIfAbsent(threadKey(m), () => <MimeMessage>[]).add(m);
+  }
+  return map.entries.map((e) => MailThread(e.key, e.value)).toList();
+});
+
 class AccountsNotifier extends StateNotifier<List<NexusMailAccount>> {
   AccountsNotifier([List<NexusMailAccount>? initial]) : super(initial ?? []);
 

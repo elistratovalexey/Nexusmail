@@ -9,7 +9,8 @@ class AppSettings {
   final bool newestFirst;
   final bool compact;
   final String signature;
-  final String sortField; // date | sender | subject
+  final String sortField;
+  final bool groupByThread;
 
   const AppSettings({
     this.themeMode = ThemeMode.system,
@@ -19,6 +20,7 @@ class AppSettings {
     this.compact = false,
     this.signature = '',
     this.sortField = 'date',
+    this.groupByThread = false,
   });
 
   AppSettings copyWith({
@@ -29,6 +31,7 @@ class AppSettings {
     bool? compact,
     String? signature,
     String? sortField,
+    bool? groupByThread,
   }) =>
       AppSettings(
         themeMode: themeMode ?? this.themeMode,
@@ -38,6 +41,7 @@ class AppSettings {
         compact: compact ?? this.compact,
         signature: signature ?? this.signature,
         sortField: sortField ?? this.sortField,
+        groupByThread: groupByThread ?? this.groupByThread,
       );
 
   Map<String, dynamic> toJson() => {
@@ -48,6 +52,7 @@ class AppSettings {
         'compact': compact,
         'signature': signature,
         'sortField': sortField,
+        'thread': groupByThread,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> j) {
@@ -60,6 +65,7 @@ class AppSettings {
       compact: (j['compact'] as bool?) ?? false,
       signature: (j['signature'] ?? '') as String,
       sortField: (j['sortField'] ?? 'date') as String,
+      groupByThread: (j['thread'] as bool?) ?? false,
     );
   }
 }
