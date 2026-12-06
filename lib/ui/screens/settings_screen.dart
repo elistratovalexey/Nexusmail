@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../providers/mail_providers.dart';
 import '../../providers/settings_providers.dart';
+import '../../services/update_service.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -11,6 +13,7 @@ class SettingsScreen extends ConsumerStatefulWidget {
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   late TextEditingController _sig;
+  bool _checking = false;
 
   @override
   void initState() {
@@ -22,6 +25,42 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   void dispose() {
     _sig.dispose();
     super.dispose();
+  }
+
+  void _toast(String t) {
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
+  }
+
+  Future<void> _checkUpdate() async {
+    setState(() => _checking = true);
+    try {
+      final u = await UpdateService.check();
+      if (!mounted) return;
+      if (!u.available) {
+        _toast('Установлена актуальная версия ${u.current}');
+        return;
+      }
+      final go = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('Доступна версия ${u.latest}'),
+          content: Text('Установлена ${u.current}.\n\nСкачать установщик? '
+              'На Windows установка выполняется поверх текущей версии — '
+              'аккаунты и настройки сохраняются.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Позже')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Скачать')),
+          ],
+        ),
+      );
+      if (go == true) {
+        await launchUrl(Uri.parse(u.url), mode: LaunchMode.externalApplication);
+      }
+    } catch (e) {
+      _toast('Ошибка проверки: $e');
+    } finally {
+      if (mounted) setState(() => _checking = false);
+    }
   }
 
   @override
@@ -59,6 +98,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ]),
           ),
           const SizedBox(height: 20),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.system_update),
+              title: const Text('Обновление приложения'),
+              subtitle: const Text('Проверить последний релиз на GitHub'),
+              trailing: _checking
+                  ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))
+                  : FilledButton(onPressed: _checkUpdate, child: const Text('Проверить')),
+            ),
+          ),
+          const SizedBox(height: 16),
           Card(
             child: Column(children: [
               ListTile(
@@ -140,10 +190,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   controller: _sig,
                   maxLines: 4,
                   minLines: 2,
-                  decoration: const InputDecoration(
-                    hintText: 'С уважением,\nАлексей',
-                    border: OutlineInputBorder(),
-                  ),
+                  decoration: const InputDecoration(hintText: 'С уважением,\nАлексей', border: OutlineInputBorder()),
                   onChanged: (v) => n.update(s.copyWith(signature: v)),
                 ),
                 const SizedBox(height: 8),
