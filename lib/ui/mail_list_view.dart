@@ -671,7 +671,7 @@ class _MessagesPaneState extends ConsumerState<_MessagesPane> {
         ]),
       );
     } else {
-      content = const Center(child: Text(starredOnly ? 'Нет избранных писем' : 'Ничего не найдено'));
+      content = Center(child: Text(starredOnly ? 'Нет избранных писем' : 'Ничего не найдено'));
     }
 
     return SizedBox(
