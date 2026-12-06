@@ -3,7 +3,10 @@ import 'package:enough_mail/enough_mail.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import '../services/mail_service.dart';
 import '../services/storage_service.dart';
+import '../services/prefs_service.dart';
 import '../models/account.dart';
+import '../models/cached_mail.dart';
+import 'settings_providers.dart';
 
 String msgKey(MimeMessage m) => '${m.uid ?? m.sequenceId ?? m.hashCode}';
 
@@ -35,17 +38,11 @@ final accountsProvider =
     StateNotifierProvider<AccountsNotifier, List<NexusMailAccount>>((ref) => AccountsNotifier());
 
 final currentAccountProvider = StateProvider<NexusMailAccount?>((ref) => null);
-
 final selectedFolderPathProvider = StateProvider<String?>((ref) => null);
-
 final searchQueryProvider = StateProvider<String>((ref) => '');
-
 final selectedMessageProvider = StateProvider<MimeMessage?>((ref) => null);
-
 final selectionModeProvider = StateProvider<bool>((ref) => false);
-
 final selectedIdsProvider = StateProvider<Set<String>>((ref) => <String>{});
-
 final bulkBusyProvider = StateProvider<bool>((ref) => false);
 
 final foldersProvider = FutureProvider<List<Mailbox>>((ref) async {
@@ -57,71 +54,140 @@ final foldersProvider = FutureProvider<List<Mailbox>>((ref) async {
 
 class MessagesState {
   final List<MimeMessage> items;
+  final List<CachedMail> cached;
   final int page;
   final bool hasMore;
   final bool loading;
   final bool loadingMore;
+  final int newCount;
   final String? error;
+
   const MessagesState({
     this.items = const [],
+    this.cached = const [],
     this.page = 0,
     this.hasMore = true,
     this.loading = false,
     this.loadingMore = false,
+    this.newCount = 0,
     this.error,
   });
+
+  MessagesState copyWith({
+    List<MimeMessage>? items,
+    List<CachedMail>? cached,
+    int? page,
+    bool? hasMore,
+    bool? loading,
+    bool? loadingMore,
+    int? newCount,
+    String? error,
+    bool clearError = false,
+  }) =>
+      MessagesState(
+        items: items ?? this.items,
+        cached: cached ?? this.cached,
+        page: page ?? this.page,
+        hasMore: hasMore ?? this.hasMore,
+        loading: loading ?? this.loading,
+        loadingMore: loadingMore ?? this.loadingMore,
+        newCount: newCount ?? this.newCount,
+        error: clearError ? null : (error ?? this.error),
+      );
 }
 
 class MessagesNotifier extends StateNotifier<MessagesState> {
   final MailService _service;
   final String? _folder;
-  static const int pageSize = 30;
+  final String _accountId;
+  final int _pageSize;
 
-  MessagesNotifier(this._service, this._folder) : super(const MessagesState());
+  MessagesNotifier(this._service, this._folder, this._accountId, this._pageSize)
+      : super(const MessagesState());
+
+  void _persist(List<MimeMessage> list) {
+    final items = list
+        .map((m) => CachedMail(
+              uid: m.uid,
+              subject: subjectOf(m),
+              fromName: senderOf(m)?.personalName ?? '',
+              fromEmail: senderOf(m)?.email ?? '',
+              date: dateTextOf(m),
+              seen: m.isSeen,
+            ))
+        .toList();
+    PrefsService.saveCache(_accountId, _folder ?? 'INBOX', items);
+  }
 
   Future<void> loadInitial() async {
     if (!mounted) return;
-    state = const MessagesState(loading: true);
+    state = state.copyWith(loading: true, clearError: true, newCount: 0);
     try {
-      final list = await _service.fetchPage(folderPath: _folder, page: 1, pageSize: pageSize);
+      final list = await _service.fetchPage(folderPath: _folder, page: 1, pageSize: _pageSize);
       if (!mounted) return;
-      state = MessagesState(items: list, page: 1, hasMore: list.length >= pageSize);
+      state = state.copyWith(
+        items: list,
+        cached: const [],
+        page: 1,
+        hasMore: list.length >= _pageSize,
+        loading: false,
+      );
+      _persist(list);
     } catch (e) {
+      final cached = await PrefsService.loadCache(_accountId, _folder ?? 'INBOX');
       if (!mounted) return;
-      state = MessagesState(error: '$e', hasMore: false);
+      state = state.copyWith(loading: false, error: '$e', cached: cached, hasMore: false);
     }
   }
 
   Future<void> loadMore() async {
     if (!mounted) return;
-    if (state.loading || state.loadingMore || !state.hasMore) return;
-    state = MessagesState(items: state.items, page: state.page, hasMore: state.hasMore, loadingMore: true);
+    if (state.loading || state.loadingMore || !state.hasMore || state.items.isEmpty) return;
+    state = state.copyWith(loadingMore: true);
     try {
       final next = state.page + 1;
-      final list = await _service.fetchPage(folderPath: _folder, page: next, pageSize: pageSize);
+      final list = await _service.fetchPage(folderPath: _folder, page: next, pageSize: _pageSize);
       if (!mounted) return;
-      final seen = state.items.map((m) => m.uid ?? m.sequenceId).toSet();
-      final fresh = list.where((m) => !seen.contains(m.uid ?? m.sequenceId)).toList();
-      state = MessagesState(items: [...state.items, ...fresh], page: next, hasMore: list.length >= pageSize);
+      final known = state.items.map((m) => m.uid ?? m.sequenceId).toSet();
+      final fresh = list.where((m) => !known.contains(m.uid ?? m.sequenceId)).toList();
+      final merged = [...state.items, ...fresh];
+      state = state.copyWith(items: merged, page: next, hasMore: list.length >= _pageSize, loadingMore: false);
+      _persist(merged);
     } catch (e) {
       if (!mounted) return;
-      state = MessagesState(items: state.items, page: state.page, hasMore: false, error: '$e');
+      state = state.copyWith(loadingMore: false, hasMore: false, error: '$e');
     }
   }
 
+  Future<void> checkForNew() async {
+    if (!mounted) return;
+    if (state.loading || state.loadingMore || state.items.isEmpty) return;
+    try {
+      final list = await _service.fetchPage(folderPath: _folder, page: 1, pageSize: _pageSize);
+      if (!mounted) return;
+      final known = state.items.map((m) => m.uid ?? m.sequenceId).toSet();
+      final fresh = list.where((m) => !known.contains(m.uid ?? m.sequenceId)).toList();
+      if (fresh.isEmpty) return;
+      final merged = [...fresh, ...state.items];
+      state = state.copyWith(items: merged, newCount: state.newCount + fresh.length);
+      _persist(merged);
+    } catch (_) {}
+  }
+
+  void clearNew() => state = state.copyWith(newCount: 0);
+
   void removeItems(Set<String> keys) {
-    state = MessagesState(
-      items: state.items.where((e) => !keys.contains(msgKey(e))).toList(),
-      page: state.page,
-      hasMore: state.hasMore,
-    );
+    final items = state.items.where((e) => !keys.contains(msgKey(e))).toList();
+    state = state.copyWith(items: items);
+    _persist(items);
   }
 
   void markSeenBulk(Set<String> keys, bool seen) {
     for (final m in state.items) {
       if (keys.contains(msgKey(m))) m.isSeen = seen;
     }
-    state = MessagesState(items: [...state.items], page: state.page, hasMore: state.hasMore);
+    state = state.copyWith(items: [...state.items]);
+    _persist(state.items);
   }
 
   Future<void> refresh() => loadInitial();
@@ -131,7 +197,8 @@ final messagesProvider = StateNotifierProvider<MessagesNotifier, MessagesState>(
   final service = ref.watch(mailServiceProvider);
   final account = ref.watch(currentAccountProvider);
   final folder = ref.watch(selectedFolderPathProvider);
-  final notifier = MessagesNotifier(service, folder);
+  final size = ref.watch(settingsProvider.select((s) => s.pageSize));
+  final notifier = MessagesNotifier(service, folder, account?.id ?? 'none', size);
   if (account != null && service.isConnected) {
     Future.microtask(notifier.loadInitial);
   }
@@ -140,15 +207,23 @@ final messagesProvider = StateNotifierProvider<MessagesNotifier, MessagesState>(
 
 final visibleMessagesProvider = Provider<List<MimeMessage>>((ref) {
   final state = ref.watch(messagesProvider);
+  final newest = ref.watch(settingsProvider.select((s) => s.newestFirst));
   final q = ref.watch(searchQueryProvider).trim().toLowerCase();
-  if (q.isEmpty) return state.items;
-  return state.items.where((m) {
-    final s = subjectOf(m).toLowerCase();
-    final sender = senderOf(m);
-    final email = (sender?.email ?? '').toLowerCase();
-    final name = (sender?.personalName ?? '').toLowerCase();
-    return s.contains(q) || email.contains(q) || name.contains(q);
-  }).toList();
+  var list = state.items;
+  if (q.isNotEmpty) {
+    list = list.where((m) {
+      final s = subjectOf(m).toLowerCase();
+      final sender = senderOf(m);
+      final email = (sender?.email ?? '').toLowerCase();
+      final name = (sender?.personalName ?? '').toLowerCase();
+      return s.contains(q) || email.contains(q) || name.contains(q);
+    }).toList();
+  }
+  return newest ? list : list.reversed.toList();
+});
+
+final unreadCountProvider = Provider<int>((ref) {
+  return ref.watch(messagesProvider).items.where((m) => !m.isSeen).length;
 });
 
 class AccountsNotifier extends StateNotifier<List<NexusMailAccount>> {

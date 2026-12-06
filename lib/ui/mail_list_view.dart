@@ -1,11 +1,14 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:enough_mail/enough_mail.dart';
 import '../models/account.dart';
 import '../providers/mail_providers.dart';
+import '../providers/settings_providers.dart';
 import 'screens/add_account_screen.dart';
 import 'screens/compose_screen.dart';
 import 'screens/message_view_screen.dart';
+import 'screens/settings_screen.dart';
 
 String folderLabel(String path) {
   var p = path;
@@ -60,11 +63,18 @@ class AdaptiveMailList extends ConsumerWidget {
         appBar: AppBar(title: Text('NexusMail v$version'), centerTitle: true),
         body: Center(
           child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-            const Icon(Icons.mail_outline, size: 80, color: Colors.grey),
-            const SizedBox(height: 16),
-            const Text('Нет добавленных аккаунтов', style: TextStyle(fontSize: 18, color: Colors.grey)),
+            Container(
+              padding: const EdgeInsets.all(24),
+              decoration: const BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: LinearGradient(colors: [Color(0xFF2F6BFF), Color(0xFF00C2D1)]),
+              ),
+              child: const Icon(Icons.mail_outline, size: 56, color: Colors.white),
+            ),
+            const SizedBox(height: 20),
+            const Text('Подключите первый почтовый ящик', style: TextStyle(fontSize: 18)),
             const SizedBox(height: 24),
-            ElevatedButton.icon(
+            FilledButton.icon(
               onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AddAccountScreen())),
               icon: const Icon(Icons.add),
               label: const Text('Добавить аккаунт'),
@@ -94,6 +104,11 @@ class AdaptiveMailList extends ConsumerWidget {
               icon: const Icon(Icons.refresh),
               onPressed: () => ref.read(messagesProvider.notifier).refresh(),
             ),
+            IconButton(
+              tooltip: 'Настройки',
+              icon: const Icon(Icons.settings),
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen())),
+            ),
           ],
         ),
         body: Row(children: [
@@ -118,6 +133,11 @@ class AdaptiveMailList extends ConsumerWidget {
       appBar: AppBar(
         title: Text(title),
         actions: [
+          IconButton(
+            tooltip: 'Настройки',
+            icon: const Icon(Icons.settings),
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen())),
+          ),
           Center(
             child: Padding(
               padding: const EdgeInsets.only(right: 12),
@@ -168,10 +188,23 @@ class _Sidebar extends ConsumerWidget {
 
     return SafeArea(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Padding(
-          padding: const EdgeInsets.all(16),
-          child: Text('NexusMail', style: Theme.of(context).textTheme.titleLarge),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(16, 22, 16, 22),
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Color(0xFF2F6BFF), Color(0xFF00C2D1)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+          ),
+          child: Row(children: const [
+            Icon(Icons.mail, color: Colors.white),
+            SizedBox(width: 10),
+            Text('NexusMail', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
+          ]),
         ),
+        const SizedBox(height: 12),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12),
           child: DropdownButtonFormField<String>(
@@ -237,11 +270,40 @@ class _Sidebar extends ConsumerWidget {
   }
 }
 
-class _MessagesPane extends ConsumerWidget {
+class _MessagesPane extends ConsumerStatefulWidget {
   final double width;
   const _MessagesPane({required this.width});
+  @override
+  ConsumerState<_MessagesPane> createState() => _MessagesPaneState();
+}
 
-  void _toggle(WidgetRef ref, MimeMessage m) {
+class _MessagesPaneState extends ConsumerState<_MessagesPane> {
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(_syncTimer);
+  }
+
+  void _syncTimer() {
+    if (!mounted) return;
+    final sec = ref.read(settingsProvider).pollSeconds;
+    _timer?.cancel();
+    if (sec > 0) {
+      _timer = Timer.periodic(Duration(seconds: sec), (_) {
+        ref.read(messagesProvider.notifier).checkForNew();
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  void _toggle(MimeMessage m) {
     final ids = {...ref.read(selectedIdsProvider)};
     final k = msgKey(m);
     if (ids.contains(k)) {
@@ -253,13 +315,13 @@ class _MessagesPane extends ConsumerWidget {
     ref.read(selectionModeProvider.notifier).state = ids.isNotEmpty;
   }
 
-  List<MimeMessage> _selected(WidgetRef ref) {
+  List<MimeMessage> _selected() {
     final ids = ref.read(selectedIdsProvider);
     return ref.read(messagesProvider).items.where((m) => ids.contains(msgKey(m))).toList();
   }
 
-  Future<void> _bulkSeen(BuildContext context, WidgetRef ref, bool seen) async {
-    final msgs = _selected(ref);
+  Future<void> _bulkSeen(bool seen) async {
+    final msgs = _selected();
     if (msgs.isEmpty) return;
     final ids = ref.read(selectedIdsProvider);
     ref.read(bulkBusyProvider.notifier).state = true;
@@ -268,14 +330,14 @@ class _MessagesPane extends ConsumerWidget {
       ref.read(messagesProvider.notifier).markSeenBulk(ids, seen);
       _exitSelection(ref);
     } catch (e) {
-      if (context.mounted) _toast(context, 'Ошибка: $e');
+      if (mounted) _toast(context, 'Ошибка: $e');
     } finally {
       ref.read(bulkBusyProvider.notifier).state = false;
     }
   }
 
-  Future<void> _bulkDelete(BuildContext context, WidgetRef ref) async {
-    final msgs = _selected(ref);
+  Future<void> _bulkDelete() async {
+    final msgs = _selected();
     if (msgs.isEmpty) return;
     final ids = ref.read(selectedIdsProvider);
     ref.read(bulkBusyProvider.notifier).state = true;
@@ -284,16 +346,16 @@ class _MessagesPane extends ConsumerWidget {
       ref.read(messagesProvider.notifier).removeItems(ids);
       ref.read(selectedMessageProvider.notifier).state = null;
       _exitSelection(ref);
-      if (context.mounted) _toast(context, 'Удалено: ${msgs.length}');
+      if (mounted) _toast(context, 'Удалено: ${msgs.length}');
     } catch (e) {
-      if (context.mounted) _toast(context, 'Ошибка: $e');
+      if (mounted) _toast(context, 'Ошибка: $e');
     } finally {
       ref.read(bulkBusyProvider.notifier).state = false;
     }
   }
 
-  Future<void> _bulkMove(BuildContext context, WidgetRef ref) async {
-    final msgs = _selected(ref);
+  Future<void> _bulkMove() async {
+    final msgs = _selected();
     if (msgs.isEmpty) return;
     final folder = ref.read(selectedFolderPathProvider);
     final folders = ref.read(foldersProvider).asData?.value ?? <Mailbox>[];
@@ -318,45 +380,38 @@ class _MessagesPane extends ConsumerWidget {
       ref.read(messagesProvider.notifier).removeItems(ids);
       ref.read(selectedMessageProvider.notifier).state = null;
       _exitSelection(ref);
-      if (context.mounted) _toast(context, 'Перемещено: ${msgs.length}');
+      if (mounted) _toast(context, 'Перемещено: ${msgs.length}');
     } catch (e) {
-      if (context.mounted) _toast(context, 'Ошибка: $e');
+      if (mounted) _toast(context, 'Ошибка: $e');
     } finally {
       ref.read(bulkBusyProvider.notifier).state = false;
     }
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
+    ref.listen(settingsProvider.select((s) => s.pollSeconds), (_, __) => _syncTimer());
+
     final state = ref.watch(messagesProvider);
     final visible = ref.watch(visibleMessagesProvider);
+    final unread = ref.watch(unreadCountProvider);
     final folder = ref.watch(selectedFolderPathProvider);
     final notifier = ref.read(messagesProvider.notifier);
     final selectionMode = ref.watch(selectionModeProvider);
     final ids = ref.watch(selectedIdsProvider);
     final busy = ref.watch(bulkBusyProvider);
+    final compact = ref.watch(settingsProvider.select((s) => s.compact));
     final isWide = MediaQuery.of(context).size.width > 800;
     final opened = ref.watch(selectedMessageProvider);
+    final cs = Theme.of(context).colorScheme;
 
     Widget content;
-    if (state.loading && state.items.isEmpty) {
+    if (state.loading && state.items.isEmpty && state.cached.isEmpty) {
       content = const Center(child: CircularProgressIndicator());
-    } else if (state.error != null && state.items.isEmpty) {
-      content = Center(
-        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-          Text('Ошибка: ${state.error}', textAlign: TextAlign.center),
-          const SizedBox(height: 12),
-          ElevatedButton(onPressed: notifier.refresh, child: const Text('Повторить')),
-        ]),
-      );
-    } else if (visible.isEmpty) {
-      content = const Center(child: Text('Ничего не найдено'));
-    } else {
+    } else if (state.items.isNotEmpty) {
       content = NotificationListener<ScrollNotification>(
         onNotification: (n) {
-          if (n.metrics.pixels >= n.metrics.maxScrollExtent - 300) {
-            notifier.loadMore();
-          }
+          if (n.metrics.pixels >= n.metrics.maxScrollExtent - 300) notifier.loadMore();
           return false;
         },
         child: RefreshIndicator(
@@ -382,43 +437,83 @@ class _MessagesPane extends ConsumerWidget {
               final from = senderOf(msg);
               final label = from?.personalName ?? from?.email ?? '?';
               final k = msgKey(msg);
-              final isChecked = ids.contains(k);
+              final checked = ids.contains(k);
               return ListTile(
-                selected: selectionMode ? isChecked : (opened != null && msgKey(opened) == k),
-                selectedTileColor: Theme.of(context).colorScheme.primaryContainer,
+                dense: compact,
+                visualDensity: compact ? VisualDensity.compact : VisualDensity.standard,
+                selected: selectionMode ? checked : (opened != null && msgKey(opened) == k),
+                selectedTileColor: cs.primaryContainer,
                 leading: selectionMode
-                    ? Checkbox(value: isChecked, onChanged: (_) => _toggle(ref, msg))
-                    : CircleAvatar(child: Text(label.isNotEmpty ? label[0] : '?')),
+                    ? Checkbox(value: checked, onChanged: (_) => _toggle(msg))
+                    : CircleAvatar(
+                        radius: compact ? 14 : 20,
+                        backgroundColor: msg.isSeen ? cs.surfaceContainerHighest : cs.primary,
+                        child: Text(
+                          label.isNotEmpty ? label[0].toUpperCase() : '?',
+                          style: TextStyle(
+                            color: msg.isSeen ? cs.onSurface : cs.onPrimary,
+                            fontWeight: FontWeight.bold,
+                            fontSize: compact ? 12 : 15,
+                          ),
+                        ),
+                      ),
                 title: Text(subjectOf(msg),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontWeight: msg.isSeen ? FontWeight.normal : FontWeight.bold)),
-                subtitle: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    style: TextStyle(
+                      fontWeight: msg.isSeen ? FontWeight.normal : FontWeight.bold,
+                      fontSize: compact ? 13 : 15,
+                    )),
+                subtitle: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
                 trailing: Text(dateTextOf(msg), style: const TextStyle(fontSize: 11, color: Colors.grey)),
                 onTap: () {
                   if (selectionMode) {
-                    _toggle(ref, msg);
+                    _toggle(msg);
                     return;
                   }
                   if (isWide) {
                     ref.read(selectedMessageProvider.notifier).state = msg;
                   } else {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => MessageViewScreen(message: msg, folderPath: folder)),
-                    );
+                    Navigator.push(context,
+                        MaterialPageRoute(builder: (_) => MessageViewScreen(message: msg, folderPath: folder)));
                   }
                 },
-                onLongPress: () => _toggle(ref, msg),
+                onLongPress: () => _toggle(msg),
               );
             },
           ),
         ),
       );
+    } else if (state.cached.isNotEmpty) {
+      content = ListView.builder(
+        itemCount: state.cached.length,
+        itemBuilder: (context, i) {
+          final c = state.cached[i];
+          final label = c.fromName.isNotEmpty ? c.fromName : c.fromEmail;
+          return ListTile(
+            dense: compact,
+            leading: CircleAvatar(radius: compact ? 14 : 20, child: Text(label.isNotEmpty ? label[0].toUpperCase() : '?')),
+            title: Text(c.subject, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14)),
+            subtitle: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
+            trailing: Text(c.date, style: const TextStyle(fontSize: 11, color: Colors.grey)),
+            onTap: () => _toast(context, 'Нет соединения — доступна только сохранённая копия списка'),
+          );
+        },
+      );
+    } else if (state.error != null) {
+      content = Center(
+        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Text('Ошибка: ${state.error}', textAlign: TextAlign.center),
+          const SizedBox(height: 12),
+          FilledButton(onPressed: notifier.refresh, child: const Text('Повторить')),
+        ]),
+      );
+    } else {
+      content = const Center(child: Text('Ничего не найдено'));
     }
 
     return SizedBox(
-      width: width,
+      width: widget.width,
       child: Column(children: [
         if (selectionMode)
           SingleChildScrollView(
@@ -427,12 +522,15 @@ class _MessagesPane extends ConsumerWidget {
               IconButton(tooltip: 'Отменить выбор', icon: const Icon(Icons.close), onPressed: () => _exitSelection(ref)),
               Text('Выбрано: ${ids.length}'),
               if (busy)
-                const Padding(padding: EdgeInsets.all(12), child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)))
+                const Padding(
+                  padding: EdgeInsets.all(12),
+                  child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+                )
               else ...[
-                IconButton(tooltip: 'Прочитано', icon: const Icon(Icons.mark_email_read), onPressed: ids.isEmpty ? null : () => _bulkSeen(context, ref, true)),
-                IconButton(tooltip: 'Непрочитано', icon: const Icon(Icons.mark_email_unread), onPressed: ids.isEmpty ? null : () => _bulkSeen(context, ref, false)),
-                IconButton(tooltip: 'Переместить', icon: const Icon(Icons.drive_file_move), onPressed: ids.isEmpty ? null : () => _bulkMove(context, ref)),
-                IconButton(tooltip: 'Удалить', icon: const Icon(Icons.delete), onPressed: ids.isEmpty ? null : () => _bulkDelete(context, ref)),
+                IconButton(tooltip: 'Прочитано', icon: const Icon(Icons.mark_email_read), onPressed: ids.isEmpty ? null : () => _bulkSeen(true)),
+                IconButton(tooltip: 'Непрочитано', icon: const Icon(Icons.mark_email_unread), onPressed: ids.isEmpty ? null : () => _bulkSeen(false)),
+                IconButton(tooltip: 'Переместить', icon: const Icon(Icons.drive_file_move), onPressed: ids.isEmpty ? null : _bulkMove),
+                IconButton(tooltip: 'Удалить', icon: const Icon(Icons.delete), onPressed: ids.isEmpty ? null : _bulkDelete),
               ],
             ]),
           )
@@ -451,13 +549,39 @@ class _MessagesPane extends ConsumerWidget {
           ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text('Загружено: ${state.items.length} · долгое нажатие = выбор',
-                  style: const TextStyle(fontSize: 12, color: Colors.grey)),
+            child: Row(children: [
+              Text('Загружено: ${state.items.length}', style: const TextStyle(fontSize: 12, color: Colors.grey)),
+              const SizedBox(width: 8),
+              if (unread > 0)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(color: cs.primary, borderRadius: BorderRadius.circular(20)),
+                  child: Text('непрочитанных $unread', style: TextStyle(fontSize: 11, color: cs.onPrimary)),
+                ),
+            ]),
+          ),
+          const SizedBox(height: 4),
+        ],
+        if (state.newCount > 0)
+          Material(
+            color: cs.tertiaryContainer,
+            child: ListTile(
+              dense: true,
+              leading: const Icon(Icons.fiber_new),
+              title: Text('Новых писем: ${state.newCount}'),
+              trailing: IconButton(icon: const Icon(Icons.close), onPressed: notifier.clearNew),
             ),
           ),
-        ],
+        if (state.cached.isNotEmpty)
+          Material(
+            color: cs.errorContainer,
+            child: ListTile(
+              dense: true,
+              leading: const Icon(Icons.cloud_off),
+              title: const Text('Офлайн — сохранённая копия списка'),
+              trailing: IconButton(icon: const Icon(Icons.refresh), onPressed: notifier.refresh),
+            ),
+          ),
         Expanded(child: content),
       ]),
     );
