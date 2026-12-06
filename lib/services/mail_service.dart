@@ -8,6 +8,7 @@ class MailService {
   NexusMailAccount? _currentAccount;
 
   bool get isConnected => _client?.isConnected ?? false;
+  NexusMailAccount? get currentAccount => _currentAccount;
 
   MailAddress get _from {
     final a = _currentAccount!;
@@ -49,15 +50,6 @@ class MailService {
     }
   }
 
-  Future<Mailbox?> _findTrash() async {
-    final folders = await _client!.listMailboxes();
-    for (final f in folders) {
-      final p = f.path.toLowerCase();
-      if (p.contains('trash') || p.contains('deleted') || p.contains('корзин')) return f;
-    }
-    return null;
-  }
-
   Future<List<Mailbox>> fetchFolders() async {
     if (!isConnected) throw Exception('Not connected');
     return _client!.listMailboxes();
@@ -85,6 +77,46 @@ class MailService {
     return _client!.fetchMessageContents(message, markAsSeen: true);
   }
 
+  Future<StoredMessage> openMessage(MimeMessage message,
+      {String? folderPath, bool forceRefresh = false}) async {
+    final account = _currentAccount?.id ?? 'none';
+    final id = MessageStore.msgId(message);
+    if (!forceRefresh) {
+      final cached = await MessageStore.load(account, folderPath, id);
+      if (cached != null) return cached;
+    }
+    if (!isConnected) {
+      final cached = await MessageStore.load(account, folderPath, id);
+      if (cached != null) return cached;
+      throw Exception('Нет сети и нет сохранённой копии письма');
+    }
+    await _select(folderPath);
+    final full = await _client!.fetchMessageContents(message, markAsSeen: true);
+    return MessageStore.save(account, folderPath, full);
+  }
+
+  Future<String> ensureAttachmentFile(MimeMessage message, StoredAttachment a,
+      {String? folderPath}) async {
+    if (a.exists) return a.path;
+    final stored = await openMessage(message, folderPath: folderPath, forceRefresh: true);
+    for (final e in stored.attachments) {
+      if (e.fetchId == a.fetchId && e.exists) return e.path;
+    }
+    throw Exception('Файл вложения недоступен');
+  }
+
+  String cachedEml(StoredMessage s) {
+    final b = StringBuffer()
+      ..writeln('From: ${s.fromName} <${s.fromEmail}>')
+      ..writeln('Subject: ${s.subject}')
+      ..writeln('Date: ${s.date}')
+      ..writeln('MIME-Version: 1.0')
+      ..writeln('Content-Type: text/plain; charset=utf-8')
+      ..writeln()
+      ..writeln(s.plain);
+    return b.toString();
+  }
+
   Future<void> setSeenBulk(List<MimeMessage> messages, bool seen, {String? folderPath}) async {
     if (!isConnected) throw Exception('Not connected');
     await _select(folderPath);
@@ -101,7 +133,7 @@ class MailService {
     }
   }
 
-Future<void> removeBulk(List<MimeMessage> messages, {String? folderPath}) async {
+  Future<void> removeBulk(List<MimeMessage> messages, {String? folderPath}) async {
     if (!isConnected) throw Exception('Нет подключения к серверу');
     if (messages.isEmpty) return;
 
@@ -155,8 +187,14 @@ Future<void> removeBulk(List<MimeMessage> messages, {String? folderPath}) async 
           );
           MimeMessage? match;
           for (final f in fresh) {
-            if (m.uid != null && f.uid == m.uid) { match = f; break; }
-            if (m.uid == null && f.sequenceId == m.sequenceId) { match = f; break; }
+            if (m.uid != null && f.uid == m.uid) {
+              match = f;
+              break;
+            }
+            if (m.uid == null && f.sequenceId == m.sequenceId) {
+              match = f;
+              break;
+            }
           }
           if (match != null) {
             if (canMove) {
@@ -175,17 +213,6 @@ Future<void> removeBulk(List<MimeMessage> messages, {String? folderPath}) async 
         throw Exception('Не удалось удалить письмо (id ${m.uid ?? m.sequenceId}): $lastError');
       }
     }
-  }) async {
-    if (!isConnected) throw Exception('Not connected');
-    final trash = await _findTrash();
-    await _select(folderPath);
-    for (final m in messages) {
-      if (trash != null) {
-        await _client!.moveMessage(m, trash);
-      } else {
-        await _client!.deleteMessage(m);
-      }
-    }
   }
 
   Future<void> moveBulk(List<MimeMessage> messages, Mailbox target, {String? folderPath}) async {
@@ -193,6 +220,14 @@ Future<void> removeBulk(List<MimeMessage> messages, {String? folderPath}) async 
     await _select(folderPath);
     for (final m in messages) {
       await _client!.moveMessage(m, target);
+    }
+  }
+
+  Future<void> purgeBulk(List<MimeMessage> messages, {String? folderPath}) async {
+    if (!isConnected) throw Exception('Not connected');
+    await _select(folderPath);
+    for (final m in messages) {
+      await _client!.deleteMessage(m, expunge: true);
     }
   }
 
@@ -243,10 +278,20 @@ Future<void> removeBulk(List<MimeMessage> messages, {String? folderPath}) async 
     await _client!.sendMessageBuilder(builder);
   }
 
-  Future<void> sendReply({required MimeMessage original, required String body, bool replyAll = false, String? quotedText}) async {
+  Future<void> sendReply({
+    required MimeMessage original,
+    required String body,
+    bool replyAll = false,
+    String? quotedText,
+  }) async {
     if (!isConnected || _currentAccount == null) throw Exception('Not connected');
-    final builder = MessageBuilder.prepareReplyToMessage(original, _from, replyAll: replyAll, quoteOriginalText: true);
-    final quoted = builder.text ?? '';
+    final builder = MessageBuilder.prepareReplyToMessage(
+      original,
+      _from,
+      replyAll: replyAll,
+      quoteOriginalText: quotedText == null,
+    );
+    final quoted = quotedText ?? builder.text ?? '';
     builder.text = quoted.isEmpty ? body : '$body\n\n$quoted';
     await _client!.sendMessageBuilder(builder);
   }
@@ -257,58 +302,23 @@ Future<void> removeBulk(List<MimeMessage> messages, {String? folderPath}) async 
     String cc = '',
     String bcc = '',
     required String body,
+    String? quotedText,
   }) async {
     if (!isConnected || _currentAccount == null) throw Exception('Not connected');
-    final builder = MessageBuilder.prepareForwardMessage(original, from: _from, quoteMessage: true, forwardAttachments: true);
+    final builder = MessageBuilder.prepareForwardMessage(
+      original,
+      from: _from,
+      quoteMessage: quotedText == null,
+      forwardAttachments: true,
+    );
     builder.to = _parse(to);
     final c = _parse(cc);
     final b = _parse(bcc);
     if (c.isNotEmpty) builder.cc = c;
     if (b.isNotEmpty) builder.bcc = b;
-    final quoted = builder.text ?? '';
+    final quoted = quotedText ?? builder.text ?? '';
     builder.text = quoted.isEmpty ? body : '$body\n\n$quoted';
     await _client!.sendMessageBuilder(builder);
-  }
-
-
-  Future<StoredMessage> openMessage(MimeMessage message,
-      {String? folderPath, bool forceRefresh = false}) async {
-    final account = _currentAccount?.id ?? 'none';
-    final id = MessageStore.msgId(message);
-    if (!forceRefresh) {
-      final cached = await MessageStore.load(account, folderPath, id);
-      if (cached != null) return cached;
-    }
-    if (!isConnected) {
-      final cached = await MessageStore.load(account, folderPath, id);
-      if (cached != null) return cached;
-      throw Exception('Нет сети и нет сохранённой копии письма');
-    }
-    await _select(folderPath);
-    final full = await _client!.fetchMessageContents(message, markAsSeen: true);
-    return MessageStore.save(account, folderPath, full);
-  }
-
-  Future<String> ensureAttachmentFile(MimeMessage message, StoredAttachment a,
-      {String? folderPath}) async {
-    if (a.exists) return a.path;
-    final stored = await openMessage(message, folderPath: folderPath, forceRefresh: true);
-    for (final e in stored.attachments) {
-      if (e.fetchId == a.fetchId && e.exists) return e.path;
-    }
-    throw Exception('Файл вложения недоступен');
-  }
-
-  String cachedEml(StoredMessage s) {
-    final b = StringBuffer()
-      ..writeln('From: ${s.fromName} <${s.fromEmail}>')
-      ..writeln('Subject: ${s.subject}')
-      ..writeln('Date: ${s.date}')
-      ..writeln('MIME-Version: 1.0')
-      ..writeln('Content-Type: text/plain; charset=utf-8')
-      ..writeln()
-      ..writeln(s.plain);
-    return b.toString();
   }
 
   Future<void> disconnect() async {

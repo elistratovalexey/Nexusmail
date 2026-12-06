@@ -92,7 +92,7 @@ class MessageStore {
 
   static Future<Directory> root() async {
     final base = await getApplicationSupportDirectory();
-    final d = Directory('${base.path}$sepmailcache');
+    final d = Directory('${base.path}${sep}mailcache');
     if (!await d.exists()) await d.create(recursive: true);
     return d;
   }
