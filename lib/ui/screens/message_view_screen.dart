@@ -6,6 +6,7 @@ import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../providers/mail_providers.dart';
+import '../../providers/settings_providers.dart';
 import 'compose_screen.dart';
 
 class MessageViewScreen extends ConsumerStatefulWidget {
@@ -141,6 +142,29 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
     }
   }
 
+  Widget _themed(Widget child) {
+    final mode = ref.watch(settingsProvider.select((s) => s.readerThemeMode));
+    if (mode == ThemeMode.system) return child;
+    const seed = Color(0xFF2F6BFF);
+    final data = ThemeData(
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: seed,
+        brightness: mode == ThemeMode.dark ? Brightness.dark : Brightness.light,
+      ),
+      useMaterial3: true,
+    );
+    return Theme(
+      data: data,
+      child: ColoredBox(
+        color: data.colorScheme.surface,
+        child: DefaultTextStyle(
+          style: (data.textTheme.bodyMedium ?? const TextStyle()).copyWith(color: data.colorScheme.onSurface),
+          child: child,
+        ),
+      ),
+    );
+  }
+
   String _size(int? b) {
     if (b == null) return '';
     if (b < 1024) return '$b Б';
@@ -239,7 +263,7 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
             padding: const EdgeInsets.all(16),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
-                Expanded(child: Text(subjectOf(m), style: Theme.of(context).textTheme.headlineSmall)),
+                Expanded(child: SelectableText(subjectOf(m), style: Theme.of(context).textTheme.headlineSmall)),
                 if (msg.isFlagged) const Icon(Icons.star, color: Colors.amber),
               ]),
               const SizedBox(height: 8),
@@ -286,13 +310,13 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
           ),
         ]),
         const Divider(height: 1),
-        Expanded(child: content),
+        Expanded(child: _themed(content)),
       ]);
     }
 
     return Scaffold(
       appBar: AppBar(title: Text(subjectOf(m)), actions: _actions()),
-      body: content,
+      body: _themed(content),
     );
   }
 }
