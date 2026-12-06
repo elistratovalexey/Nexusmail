@@ -3,11 +3,29 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/mail_providers.dart';
 import '../../providers/settings_providers.dart';
 
-class SettingsScreen extends ConsumerWidget {
+class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
+  @override
+  ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends ConsumerState<SettingsScreen> {
+  late TextEditingController _sig;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  void initState() {
+    super.initState();
+    _sig = TextEditingController(text: ref.read(settingsProvider).signature);
+  }
+
+  @override
+  void dispose() {
+    _sig.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final s = ref.watch(settingsProvider);
     final n = ref.read(settingsProvider.notifier);
     final version = ref.watch(appVersionProvider).asData?.value ?? '';
@@ -65,9 +83,7 @@ class SettingsScreen extends ConsumerWidget {
                 trailing: DropdownButton<int>(
                   value: s.pageSize,
                   underline: const SizedBox.shrink(),
-                  items: const [20, 30, 50, 100]
-                      .map((e) => DropdownMenuItem(value: e, child: Text('$e')))
-                      .toList(),
+                  items: const [20, 30, 50, 100].map((e) => DropdownMenuItem(value: e, child: Text('$e'))).toList(),
                   onChanged: (v) => v == null ? null : n.update(s.copyWith(pageSize: v)),
                 ),
               ),
@@ -110,12 +126,36 @@ class SettingsScreen extends ConsumerWidget {
             ]),
           ),
           const SizedBox(height: 16),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: const [
+                  Icon(Icons.draw),
+                  SizedBox(width: 10),
+                  Text('Подпись', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                ]),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _sig,
+                  maxLines: 4,
+                  minLines: 2,
+                  decoration: const InputDecoration(
+                    hintText: 'С уважением,\nАлексей',
+                    border: OutlineInputBorder(),
+                  ),
+                  onChanged: (v) => n.update(s.copyWith(signature: v)),
+                ),
+                const SizedBox(height: 8),
+                const Text('Добавляется в конец новых писем, ответов и пересылок.',
+                    style: TextStyle(fontSize: 12, color: Colors.grey)),
+              ]),
+            ),
+          ),
+          const SizedBox(height: 16),
           Container(
             padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: cs.surfaceContainerHighest,
-              borderRadius: BorderRadius.circular(16),
-            ),
+            decoration: BoxDecoration(color: cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(16)),
             child: const Text(
               'Список писем кэшируется на устройстве: при отсутствии сети показывается сохранённая копия. '
               'Тела писем и вложения загружаются только при открытии письма.',

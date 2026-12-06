@@ -2,27 +2,47 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:enough_mail/enough_mail.dart';
 import '../../providers/mail_providers.dart';
+import '../../providers/settings_providers.dart';
 
 class ComposeScreen extends ConsumerStatefulWidget {
   final MimeMessage? original;
+  final MimeMessage? draft;
   final bool isForward;
-  const ComposeScreen({super.key, this.original, this.isForward = false});
+  final String? folderPath;
+  const ComposeScreen({super.key, this.original, this.draft, this.isForward = false, this.folderPath});
   @override
   ConsumerState<ComposeScreen> createState() => _ComposeScreenState();
 }
 
 class _ComposeScreenState extends ConsumerState<ComposeScreen> {
   final _to = TextEditingController();
+  final _cc = TextEditingController();
+  final _bcc = TextEditingController();
   final _subject = TextEditingController();
   final _body = TextEditingController();
   bool _sending = false;
   bool _saving = false;
+  bool _showCopies = false;
+  bool _replyAll = false;
+
+  String _join(List<MailAddress>? list) =>
+      (list ?? []).map((e) => e.email).where((e) => e.isNotEmpty).join(', ');
 
   @override
   void initState() {
     super.initState();
+    final sig = ref.read(settingsProvider).signature.trim();
+    final sigBlock = sig.isEmpty ? '' : '\n\n-- \n$sig';
+    final d = widget.draft;
     final o = widget.original;
-    if (o != null) {
+    if (d != null) {
+      _to.text = _join(d.to);
+      _cc.text = _join(d.cc);
+      _bcc.text = _join(d.bcc);
+      _subject.text = subjectOf(d);
+      _body.text = d.decodeTextPlainPart() ?? '';
+      _showCopies = _cc.text.isNotEmpty || _bcc.text.isNotEmpty;
+    } else if (o != null) {
       final subj = subjectOf(o);
       if (widget.isForward) {
         _subject.text = MessageBuilder.createForwardSubject(subj);
@@ -30,18 +50,28 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
         _subject.text = MessageBuilder.createReplySubject(subj);
         _to.text = senderOf(o)?.email ?? '';
       }
+      _body.text = sigBlock;
+    } else {
+      _body.text = sigBlock;
     }
   }
 
   String get _title {
+    if (widget.draft != null) return 'Черновик';
     if (widget.original == null) return 'Новое письмо';
     return widget.isForward ? 'Переслать' : 'Ответить';
   }
 
+  bool get _isReply => widget.original != null && !widget.isForward && widget.draft == null;
+
   Future<void> _saveDraft() async {
     setState(() => _saving = true);
     try {
-      await ref.read(mailServiceProvider).saveDraft(to: _to.text, subject: _subject.text, body: _body.text);
+      final service = ref.read(mailServiceProvider);
+      await service.saveDraft(to: _to.text, cc: _cc.text, bcc: _bcc.text, subject: _subject.text, body: _body.text);
+      if (widget.draft != null) {
+        await service.deleteDraft(widget.draft!, folderPath: widget.folderPath);
+      }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Черновик сохранён')));
         Navigator.pop(context);
@@ -55,19 +85,24 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
 
   Future<void> _send() async {
     final service = ref.read(mailServiceProvider);
-    final needTo = widget.original == null || widget.isForward;
+    final needTo = !_isReply;
     if (needTo && _to.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Укажите получателя')));
       return;
     }
     setState(() => _sending = true);
     try {
-      if (widget.original != null && !widget.isForward) {
-        await service.sendReply(original: widget.original!, body: _body.text);
+      if (_isReply) {
+        await service.sendReply(original: widget.original!, body: _body.text, replyAll: _replyAll);
       } else if (widget.original != null && widget.isForward) {
-        await service.sendForward(original: widget.original!, to: _to.text.trim(), body: _body.text);
+        await service.sendForward(
+            original: widget.original!, to: _to.text, cc: _cc.text, bcc: _bcc.text, body: _body.text);
       } else {
-        await service.sendEmail(to: _to.text.trim(), subject: _subject.text, body: _body.text);
+        await service.sendEmail(
+            to: _to.text, cc: _cc.text, bcc: _bcc.text, subject: _subject.text, body: _body.text);
+        if (widget.draft != null) {
+          await service.deleteDraft(widget.draft!, folderPath: widget.folderPath);
+        }
       }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Письмо отправлено')));
@@ -82,6 +117,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final busy = _sending || _saving;
     return Scaffold(
       appBar: AppBar(
         title: Text(_title),
@@ -91,14 +127,14 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
             icon: _saving
                 ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
                 : const Icon(Icons.save_outlined),
-            onPressed: (_sending || _saving) ? null : _saveDraft,
+            onPressed: busy ? null : _saveDraft,
           ),
           IconButton(
             tooltip: 'Отправить',
             icon: _sending
                 ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
                 : const Icon(Icons.send),
-            onPressed: (_sending || _saving) ? null : _send,
+            onPressed: busy ? null : _send,
           ),
         ],
       ),
@@ -106,7 +142,28 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
         padding: const EdgeInsets.all(16),
         child: Column(children: [
           TextField(controller: _to, decoration: const InputDecoration(labelText: 'Кому', border: OutlineInputBorder())),
-          const SizedBox(height: 12),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: () => setState(() => _showCopies = !_showCopies),
+              icon: Icon(_showCopies ? Icons.expand_less : Icons.expand_more),
+              label: Text(_showCopies ? 'Скрыть копии' : 'Копия / скрытая копия'),
+            ),
+          ),
+          if (_showCopies) ...[
+            TextField(controller: _cc, decoration: const InputDecoration(labelText: 'Копия (CC)', border: OutlineInputBorder())),
+            const SizedBox(height: 12),
+            TextField(controller: _bcc, decoration: const InputDecoration(labelText: 'Скрытая копия (BCC)', border: OutlineInputBorder())),
+            const SizedBox(height: 12),
+          ],
+          if (_isReply)
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Ответить всем'),
+              subtitle: const Text('Включить всех получателей оригинала'),
+              value: _replyAll,
+              onChanged: (v) => setState(() => _replyAll = v),
+            ),
           TextField(controller: _subject, decoration: const InputDecoration(labelText: 'Тема', border: OutlineInputBorder())),
           const SizedBox(height: 12),
           Expanded(
@@ -126,6 +183,8 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
   @override
   void dispose() {
     _to.dispose();
+    _cc.dispose();
+    _bcc.dispose();
     _subject.dispose();
     _body.dispose();
     super.dispose();

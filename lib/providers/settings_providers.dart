@@ -8,6 +8,7 @@ class AppSettings {
   final int pollSeconds;
   final bool newestFirst;
   final bool compact;
+  final String signature;
 
   const AppSettings({
     this.themeMode = ThemeMode.system,
@@ -15,6 +16,7 @@ class AppSettings {
     this.pollSeconds = 60,
     this.newestFirst = true,
     this.compact = false,
+    this.signature = '',
   });
 
   AppSettings copyWith({
@@ -23,6 +25,7 @@ class AppSettings {
     int? pollSeconds,
     bool? newestFirst,
     bool? compact,
+    String? signature,
   }) =>
       AppSettings(
         themeMode: themeMode ?? this.themeMode,
@@ -30,6 +33,7 @@ class AppSettings {
         pollSeconds: pollSeconds ?? this.pollSeconds,
         newestFirst: newestFirst ?? this.newestFirst,
         compact: compact ?? this.compact,
+        signature: signature ?? this.signature,
       );
 
   Map<String, dynamic> toJson() => {
@@ -38,6 +42,7 @@ class AppSettings {
         'poll': pollSeconds,
         'newest': newestFirst,
         'compact': compact,
+        'signature': signature,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> j) {
@@ -48,6 +53,7 @@ class AppSettings {
       pollSeconds: (j['poll'] as int?) ?? 60,
       newestFirst: (j['newest'] as bool?) ?? true,
       compact: (j['compact'] as bool?) ?? false,
+      signature: (j['signature'] ?? '') as String,
     );
   }
 }

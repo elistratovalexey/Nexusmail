@@ -40,6 +40,17 @@ IconData folderIcon(String path) {
   return Icons.folder;
 }
 
+bool isSystemFolder(String path) {
+  final l = path.toLowerCase();
+  return l == 'inbox' ||
+      l.contains('sent') ||
+      l.contains('draft') ||
+      l.contains('trash') ||
+      l.contains('deleted') ||
+      l.contains('junk') ||
+      l.contains('spam');
+}
+
 void _toast(BuildContext context, String text) {
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 }
@@ -171,6 +182,63 @@ class _Sidebar extends ConsumerWidget {
     }
   }
 
+  Future<void> _createFolder(BuildContext context, WidgetRef ref) async {
+    final ctrl = TextEditingController();
+    final name = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Новая папка'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: const InputDecoration(labelText: 'Название', border: OutlineInputBorder()),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: const Text('Создать')),
+        ],
+      ),
+    );
+    if (name == null || name.isEmpty) return;
+    try {
+      await ref.read(mailServiceProvider).createFolder(name);
+      ref.invalidate(foldersProvider);
+      if (context.mounted) _toast(context, 'Папка «$name» создана');
+    } catch (e) {
+      if (context.mounted) _toast(context, 'Ошибка: $e');
+    }
+  }
+
+  Future<void> _deleteFolder(BuildContext context, WidgetRef ref, Mailbox f) async {
+    if (isSystemFolder(f.path)) {
+      _toast(context, 'Системную папку удалить нельзя');
+      return;
+    }
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Удалить папку?'),
+        content: Text('Папка «${folderLabel(f.path)}» и все письма в ней будут удалены.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Отмена')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Удалить')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await ref.read(mailServiceProvider).deleteFolder(f);
+      if (ref.read(selectedFolderPathProvider) == f.path) {
+        ref.read(selectedFolderPathProvider.notifier).state = null;
+        ref.read(selectedMessageProvider.notifier).state = null;
+      }
+      ref.invalidate(foldersProvider);
+      if (context.mounted) _toast(context, 'Папка удалена');
+    } catch (e) {
+      if (context.mounted) _toast(context, 'Ошибка: $e');
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final accounts = ref.watch(accountsProvider);
@@ -243,6 +311,17 @@ class _Sidebar extends ConsumerWidget {
           ),
         ]),
         const Divider(),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(children: [
+            const Expanded(child: Text('Папки', style: TextStyle(fontWeight: FontWeight.bold))),
+            IconButton(
+              tooltip: 'Создать папку',
+              icon: const Icon(Icons.create_new_folder_outlined),
+              onPressed: () => _createFolder(context, ref),
+            ),
+          ]),
+        ),
         Expanded(
           child: foldersAsync.when(
             loading: () => const Center(child: CircularProgressIndicator()),
@@ -259,6 +338,7 @@ class _Sidebar extends ConsumerWidget {
                     selected: active,
                     selectedTileColor: Theme.of(context).colorScheme.primaryContainer,
                     onTap: () => openFolder(p),
+                    onLongPress: () => _deleteFolder(context, ref, f),
                   );
                 }).toList(),
               );
@@ -318,6 +398,22 @@ class _MessagesPaneState extends ConsumerState<_MessagesPane> {
   List<MimeMessage> _selected() {
     final ids = ref.read(selectedIdsProvider);
     return ref.read(messagesProvider).items.where((m) => ids.contains(msgKey(m))).toList();
+  }
+
+  Future<void> _markAllRead() async {
+    final msgs = ref.read(messagesProvider).items.where((m) => !m.isSeen).toList();
+    if (msgs.isEmpty) return;
+    final keys = msgs.map(msgKey).toSet();
+    ref.read(bulkBusyProvider.notifier).state = true;
+    try {
+      await ref.read(mailServiceProvider).setSeenBulk(msgs, true, folderPath: ref.read(selectedFolderPathProvider));
+      ref.read(messagesProvider.notifier).markSeenBulk(keys, true);
+      if (mounted) _toast(context, 'Отмечено прочитанными: ${msgs.length}');
+    } catch (e) {
+      if (mounted) _toast(context, 'Ошибка: $e');
+    } finally {
+      ref.read(bulkBusyProvider.notifier).state = false;
+    }
   }
 
   Future<void> _bulkSeen(bool seen) async {
@@ -558,6 +654,13 @@ class _MessagesPaneState extends ConsumerState<_MessagesPane> {
                   decoration: BoxDecoration(color: cs.primary, borderRadius: BorderRadius.circular(20)),
                   child: Text('непрочитанных $unread', style: TextStyle(fontSize: 11, color: cs.onPrimary)),
                 ),
+              const Spacer(),
+              IconButton(
+                tooltip: 'Отметить все прочитанными',
+                icon: const Icon(Icons.done_all),
+                iconSize: 20,
+                onPressed: (unread == 0 || busy) ? null : _markAllRead,
+              ),
             ]),
           ),
           const SizedBox(height: 4),
