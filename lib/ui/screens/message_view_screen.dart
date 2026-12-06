@@ -7,6 +7,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../providers/mail_providers.dart';
 import '../../providers/settings_providers.dart';
 import '../../services/message_store.dart';
+import '../../services/file_opener.dart';
 import 'compose_screen.dart';
 
 class MessageViewScreen extends ConsumerStatefulWidget {
@@ -92,13 +93,51 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
     );
   }
 
-  Future<void> _openAttachment(StoredAttachment a) async {
+Future<void> _openAttachment(StoredAttachment a) async {
+    setState(() => _busy = true);
+    try {
+      final path = await ref
+          .read(mailServiceProvider)
+          .ensureAttachmentFile(widget.message, a, folderPath: widget.folderPath);
+      final err = await FileOpener.open(path);
+      if (err != null && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('Не удалось открыть: $err'),
+          action: SnackBarAction(
+            label: 'Поделиться',
+            onPressed: () => Share.shareXFiles([XFile(path)], text: a.fileName),
+          ),
+        ));
+      }
+    } catch (e) {
+      _toast('Ошибка: $e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _shareAttachment(StoredAttachment a) async {
     setState(() => _busy = true);
     try {
       final path = await ref
           .read(mailServiceProvider)
           .ensureAttachmentFile(widget.message, a, folderPath: widget.folderPath);
       await Share.shareXFiles([XFile(path)], text: a.fileName);
+    } catch (e) {
+      _toast('Ошибка: $e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _revealInFolder(StoredAttachment a) async {
+    setState(() => _busy = true);
+    try {
+      final path = await ref
+          .read(mailServiceProvider)
+          .ensureAttachmentFile(widget.message, a, folderPath: widget.folderPath);
+      final err = await FileOpener.reveal(path);
+      if (err != null) _toast('Не удалось показать: $err');
     } catch (e) {
       _toast('Ошибка: $e');
     } finally {
@@ -303,8 +342,21 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
                       child: ListTile(
                         leading: Icon(a.exists ? Icons.offline_pin : Icons.cloud_download),
                         title: Text(a.fileName, overflow: TextOverflow.ellipsis),
-                        subtitle: Text('${_size(a.size)}${a.exists ? " · на устройстве" : " · будет скачано"}'),
-                        trailing: const Icon(Icons.open_in_new),
+                        subtitle: Text('${_size(a.size)}${a.exists ? " · на устройстве, тап — открыть" : " · будет скачано"}'),
+                        trailing: PopupMenuButton<String>(
+                          tooltip: 'Действия с файлом',
+                          onSelected: (v) {
+                            if (v == 'open') _openAttachment(a);
+                            if (v == 'share') _shareAttachment(a);
+                            if (v == 'reveal') _revealInFolder(a);
+                          },
+                          itemBuilder: (ctx) => [
+                            const PopupMenuItem(value: 'open', child: Text('Открыть')),
+                            const PopupMenuItem(value: 'share', child: Text('Поделиться')),
+                            if (FileOpener.isDesktop)
+                              const PopupMenuItem(value: 'reveal', child: Text('Показать в папке')),
+                          ],
+                        ),
                         onTap: _busy ? null : () => _openAttachment(a),
                       ),
                     )),
