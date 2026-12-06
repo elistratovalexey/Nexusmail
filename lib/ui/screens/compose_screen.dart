@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:enough_mail/enough_mail.dart';
 import '../../providers/mail_providers.dart';
 
 class ComposeScreen extends ConsumerStatefulWidget {
-  const ComposeScreen({super.key});
+  final MimeMessage? original;
+  final bool isForward;
+  const ComposeScreen({super.key, this.original, this.isForward = false});
   @override
   ConsumerState<ComposeScreen> createState() => _ComposeScreenState();
 }
@@ -14,14 +17,42 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
   final _body = TextEditingController();
   bool _sending = false;
 
+  @override
+  void initState() {
+    super.initState();
+    final o = widget.original;
+    if (o != null) {
+      final subj = subjectOf(o);
+      if (widget.isForward) {
+        _subject.text = MessageBuilder.createForwardSubject(subj);
+      } else {
+        _subject.text = MessageBuilder.createReplySubject(subj);
+        _to.text = senderOf(o)?.email ?? '';
+      }
+    }
+  }
+
+  String get _title {
+    if (widget.original == null) return 'Новое письмо';
+    return widget.isForward ? 'Переслать' : 'Ответить';
+  }
+
   Future<void> _send() async {
-    if (_to.text.trim().isEmpty) {
+    final service = ref.read(mailServiceProvider);
+    final needTo = widget.original == null || widget.isForward;
+    if (needTo && _to.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Укажите получателя')));
       return;
     }
     setState(() => _sending = true);
     try {
-      await ref.read(mailServiceProvider).sendEmail(to: _to.text.trim(), subject: _subject.text, body: _body.text);
+      if (widget.original != null && !widget.isForward) {
+        await service.sendReply(original: widget.original!, body: _body.text);
+      } else if (widget.original != null && widget.isForward) {
+        await service.sendForward(original: widget.original!, to: _to.text.trim(), body: _body.text);
+      } else {
+        await service.sendEmail(to: _to.text.trim(), subject: _subject.text, body: _body.text);
+      }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Письмо отправлено')));
         Navigator.pop(context);
@@ -37,7 +68,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Новое письмо'),
+        title: Text(_title),
         actions: [
           IconButton(
             icon: _sending

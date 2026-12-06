@@ -12,7 +12,6 @@ MailAddress? senderOf(MimeMessage m) {
 
 String subjectOf(MimeMessage m) => m.decodeSubject() ?? m.envelope?.subject ?? 'Без темы';
 
-
 String dateTextOf(MimeMessage m) {
   final d = m.decodeDate();
   if (d != null) {
