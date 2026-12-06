@@ -5,6 +5,8 @@ import '../services/mail_service.dart';
 import '../services/storage_service.dart';
 import '../models/account.dart';
 
+String msgKey(MimeMessage m) => '${m.uid ?? m.sequenceId ?? m.hashCode}';
+
 MailAddress? senderOf(MimeMessage m) {
   final list = m.from ?? m.envelope?.from;
   return (list != null && list.isNotEmpty) ? list.first : null;
@@ -37,6 +39,14 @@ final currentAccountProvider = StateProvider<NexusMailAccount?>((ref) => null);
 final selectedFolderPathProvider = StateProvider<String?>((ref) => null);
 
 final searchQueryProvider = StateProvider<String>((ref) => '');
+
+final selectedMessageProvider = StateProvider<MimeMessage?>((ref) => null);
+
+final selectionModeProvider = StateProvider<bool>((ref) => false);
+
+final selectedIdsProvider = StateProvider<Set<String>>((ref) => <String>{});
+
+final bulkBusyProvider = StateProvider<bool>((ref) => false);
 
 final foldersProvider = FutureProvider<List<Mailbox>>((ref) async {
   final account = ref.watch(currentAccountProvider);
@@ -85,40 +95,32 @@ class MessagesNotifier extends StateNotifier<MessagesState> {
   Future<void> loadMore() async {
     if (!mounted) return;
     if (state.loading || state.loadingMore || !state.hasMore) return;
-    state = MessagesState(
-      items: state.items,
-      page: state.page,
-      hasMore: state.hasMore,
-      loadingMore: true,
-    );
+    state = MessagesState(items: state.items, page: state.page, hasMore: state.hasMore, loadingMore: true);
     try {
       final next = state.page + 1;
       final list = await _service.fetchPage(folderPath: _folder, page: next, pageSize: pageSize);
       if (!mounted) return;
       final seen = state.items.map((m) => m.uid ?? m.sequenceId).toSet();
       final fresh = list.where((m) => !seen.contains(m.uid ?? m.sequenceId)).toList();
-      state = MessagesState(
-        items: [...state.items, ...fresh],
-        page: next,
-        hasMore: list.length >= pageSize,
-      );
+      state = MessagesState(items: [...state.items, ...fresh], page: next, hasMore: list.length >= pageSize);
     } catch (e) {
       if (!mounted) return;
       state = MessagesState(items: state.items, page: state.page, hasMore: false, error: '$e');
     }
   }
 
-  void removeItem(MimeMessage m) {
-    final key = m.uid ?? m.sequenceId;
+  void removeItems(Set<String> keys) {
     state = MessagesState(
-      items: state.items.where((e) => (e.uid ?? e.sequenceId) != key).toList(),
+      items: state.items.where((e) => !keys.contains(msgKey(e))).toList(),
       page: state.page,
       hasMore: state.hasMore,
     );
   }
 
-  void markSeen(MimeMessage m, bool seen) {
-    m.isSeen = seen;
+  void markSeenBulk(Set<String> keys, bool seen) {
+    for (final m in state.items) {
+      if (keys.contains(msgKey(m))) m.isSeen = seen;
+    }
     state = MessagesState(items: [...state.items], page: state.page, hasMore: state.hasMore);
   }
 
