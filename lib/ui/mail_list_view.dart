@@ -10,6 +10,7 @@ import 'screens/add_account_screen.dart';
 import 'screens/compose_screen.dart';
 import 'screens/message_view_screen.dart';
 import 'screens/settings_screen.dart';
+import 'screens/thread_screen.dart';
 
 String folderLabel(String path) {
   var p = path;
