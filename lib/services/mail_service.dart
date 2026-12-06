@@ -12,6 +12,13 @@ class MailService {
     return MailAddress(a.name, a.email);
   }
 
+  List<MailAddress> _parse(String raw) => raw
+      .split(RegExp(r'[,;]'))
+      .map((e) => e.trim())
+      .where((e) => e.isNotEmpty)
+      .map((e) => MailAddress('', e))
+      .toList();
+
   Future<void> connect(NexusMailAccount account) async {
     _currentAccount = account;
     final socket = account.useSSL ? SocketType.ssl : SocketType.starttls;
@@ -52,6 +59,16 @@ class MailService {
   Future<List<Mailbox>> fetchFolders() async {
     if (!isConnected) throw Exception('Not connected');
     return _client!.listMailboxes();
+  }
+
+  Future<void> createFolder(String name) async {
+    if (!isConnected) throw Exception('Not connected');
+    await _client!.createMailbox(name);
+  }
+
+  Future<void> deleteFolder(Mailbox folder) async {
+    if (!isConnected) throw Exception('Not connected');
+    await _client!.deleteMailbox(folder);
   }
 
   Future<List<MimeMessage>> fetchPage({String? folderPath, required int page, int pageSize = 30}) async {
@@ -95,23 +112,50 @@ class MailService {
     }
   }
 
-  Future<void> saveDraft({required String to, required String subject, required String body}) async {
+  Future<void> deleteDraft(MimeMessage message, {String? folderPath}) async {
+    if (!isConnected) throw Exception('Not connected');
+    await _select(folderPath);
+    await _client!.deleteMessage(message, expunge: true);
+  }
+
+  Future<void> saveDraft({
+    required String to,
+    String cc = '',
+    String bcc = '',
+    required String subject,
+    required String body,
+  }) async {
     if (!isConnected || _currentAccount == null) throw Exception('Not connected');
     final builder = MessageBuilder()
       ..from = [_from]
       ..subject = subject
       ..text = body;
-    if (to.trim().isNotEmpty) builder.to = [MailAddress('', to.trim())];
+    final t = _parse(to);
+    final c = _parse(cc);
+    final b = _parse(bcc);
+    if (t.isNotEmpty) builder.to = t;
+    if (c.isNotEmpty) builder.cc = c;
+    if (b.isNotEmpty) builder.bcc = b;
     await _client!.saveDraftMessage(builder.buildMimeMessage());
   }
 
-  Future<void> sendEmail({required String to, required String subject, required String body}) async {
+  Future<void> sendEmail({
+    required String to,
+    String cc = '',
+    String bcc = '',
+    required String subject,
+    required String body,
+  }) async {
     if (!isConnected || _currentAccount == null) throw Exception('Not connected');
     final builder = MessageBuilder()
       ..from = [_from]
-      ..to = [MailAddress('', to)]
+      ..to = _parse(to)
       ..subject = subject
       ..text = body;
+    final c = _parse(cc);
+    final b = _parse(bcc);
+    if (c.isNotEmpty) builder.cc = c;
+    if (b.isNotEmpty) builder.bcc = b;
     await _client!.sendMessageBuilder(builder);
   }
 
@@ -123,10 +167,20 @@ class MailService {
     await _client!.sendMessageBuilder(builder);
   }
 
-  Future<void> sendForward({required MimeMessage original, required String to, required String body}) async {
+  Future<void> sendForward({
+    required MimeMessage original,
+    required String to,
+    String cc = '',
+    String bcc = '',
+    required String body,
+  }) async {
     if (!isConnected || _currentAccount == null) throw Exception('Not connected');
     final builder = MessageBuilder.prepareForwardMessage(original, from: _from, quoteMessage: true, forwardAttachments: true);
-    builder.to = [MailAddress('', to)];
+    builder.to = _parse(to);
+    final c = _parse(cc);
+    final b = _parse(bcc);
+    if (c.isNotEmpty) builder.cc = c;
+    if (b.isNotEmpty) builder.bcc = b;
     final quoted = builder.text ?? '';
     builder.text = quoted.isEmpty ? body : '$body\n\n$quoted';
     await _client!.sendMessageBuilder(builder);

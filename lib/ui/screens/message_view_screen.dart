@@ -25,14 +25,22 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
   @override
   void initState() {
     super.initState();
-    _load();
-  }
-
-  void _load() {
     _full = ref.read(mailServiceProvider).fetchFullMessage(widget.message, folderPath: widget.folderPath);
     _full.then((m) {
       if (mounted) setState(() => _loaded = m);
     }).catchError((_) {});
+  }
+
+  bool get _isDraft => (widget.folderPath ?? '').toLowerCase().contains('draft');
+
+  Future<void> _editDraft() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => ComposeScreen(draft: _loaded, folderPath: widget.folderPath)),
+    );
+    if (!mounted) return;
+    ref.read(messagesProvider.notifier).refresh();
+    if (widget.embedded) ref.read(selectedMessageProvider.notifier).state = null;
   }
 
   String _size(int? b) {
@@ -73,6 +81,27 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
   Widget build(BuildContext context) {
     final m = widget.message;
     final from = senderOf(m);
+
+    final replyBtn = IconButton(
+      tooltip: 'Ответить',
+      icon: const Icon(Icons.reply),
+      onPressed: _loaded == null
+          ? null
+          : () => Navigator.push(context, MaterialPageRoute(builder: (_) => ComposeScreen(original: _loaded))),
+    );
+    final fwdBtn = IconButton(
+      tooltip: 'Переслать',
+      icon: const Icon(Icons.forward),
+      onPressed: _loaded == null
+          ? null
+          : () => Navigator.push(
+              context, MaterialPageRoute(builder: (_) => ComposeScreen(original: _loaded, isForward: true))),
+    );
+    final editBtn = IconButton(
+      tooltip: 'Редактировать черновик',
+      icon: const Icon(Icons.edit_note),
+      onPressed: (_loaded == null || !_isDraft) ? null : _editDraft,
+    );
 
     final content = FutureBuilder<MimeMessage>(
       future: _full,
@@ -125,20 +154,9 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
     if (widget.embedded) {
       return Column(children: [
         Row(children: [
-          IconButton(
-            tooltip: 'Ответить',
-            icon: const Icon(Icons.reply),
-            onPressed: _loaded == null
-                ? null
-                : () => Navigator.push(context, MaterialPageRoute(builder: (_) => ComposeScreen(original: _loaded))),
-          ),
-          IconButton(
-            tooltip: 'Переслать',
-            icon: const Icon(Icons.forward),
-            onPressed: _loaded == null
-                ? null
-                : () => Navigator.push(context, MaterialPageRoute(builder: (_) => ComposeScreen(original: _loaded, isForward: true))),
-          ),
+          replyBtn,
+          fwdBtn,
+          if (_isDraft) editBtn,
           const Spacer(),
           IconButton(
             tooltip: 'Закрыть',
@@ -154,22 +172,7 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(subjectOf(m)),
-        actions: [
-          IconButton(
-            tooltip: 'Ответить',
-            icon: const Icon(Icons.reply),
-            onPressed: _loaded == null
-                ? null
-                : () => Navigator.push(context, MaterialPageRoute(builder: (_) => ComposeScreen(original: _loaded))),
-          ),
-          IconButton(
-            tooltip: 'Переслать',
-            icon: const Icon(Icons.forward),
-            onPressed: _loaded == null
-                ? null
-                : () => Navigator.push(context, MaterialPageRoute(builder: (_) => ComposeScreen(original: _loaded, isForward: true))),
-          ),
-        ],
+        actions: [replyBtn, fwdBtn, if (_isDraft) editBtn],
       ),
       body: content,
     );
