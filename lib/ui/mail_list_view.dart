@@ -475,17 +475,18 @@ class _MessagesPaneState extends ConsumerState<_MessagesPane> {
     );
   }
 
-  Future<void> _deleteOne(MimeMessage msg) async {
+Future<void> _deleteOne(MimeMessage msg) async {
     final keys = {msgKey(msg)};
     await _run(
       () {
         ref.read(messagesProvider.notifier).removeItems(keys);
-        if (msgKey(ref.read(selectedMessageProvider) ?? msg) == msgKey(msg)) {
+        final open = ref.read(selectedMessageProvider);
+        if (open != null && msgKey(open) == msgKey(msg)) {
           ref.read(selectedMessageProvider.notifier).state = null;
         }
       },
       () => ref.read(mailServiceProvider).removeBulk([msg], folderPath: ref.read(selectedFolderPathProvider)),
-      '',
+      'Письмо удалено',
     );
   }
 
@@ -527,9 +528,21 @@ class _MessagesPaneState extends ConsumerState<_MessagesPane> {
     );
   }
 
-  Future<void> _bulkDelete() async {
+Future<void> _bulkDelete() async {
     final msgs = _selected();
     if (msgs.isEmpty) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Удалить письма?'),
+        content: Text('Выбранные письма (${msgs.length}) будут перемещены в корзину.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Отмена')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Удалить')),
+        ],
+      ),
+    );
+    if (ok != true) return;
     final ids = ref.read(selectedIdsProvider);
     await _run(
       () {
@@ -675,7 +688,26 @@ class _MessagesPaneState extends ConsumerState<_MessagesPane> {
                   trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                     if (msg.isFlagged) const Padding(padding: EdgeInsets.only(right: 4), child: Icon(Icons.star, color: Colors.amber, size: 16)),
                     Text(dateTextOf(msg), style: const TextStyle(fontSize: 11, color: Colors.grey)),
-                  ]),
+                              IconButton(
+                                tooltip: msg.isSeen ? 'Отметить непрочитанным' : 'Отметить прочитанным',
+                                icon: Icon(msg.isSeen ? Icons.mark_email_unread_outlined : Icons.mark_email_read_outlined),
+                                iconSize: 18,
+                                visualDensity: VisualDensity.compact,
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                                onPressed: busy ? null : () => _toggleSeenOne(msg),
+                              ),
+                              IconButton(
+                                tooltip: 'Удалить письмо',
+                                icon: const Icon(Icons.delete_outline),
+                                iconSize: 18,
+                                color: cs.error,
+                                visualDensity: VisualDensity.compact,
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                                onPressed: busy ? null : () => _deleteOne(msg),
+                              ),
+                            ]),
                   onTap: () {
                     if (selectionMode) {
                       _toggle(msg);

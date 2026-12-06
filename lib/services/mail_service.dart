@@ -99,7 +99,81 @@ class MailService {
     }
   }
 
-  Future<void> removeBulk(List<MimeMessage> messages, {String? folderPath}) async {
+Future<void> removeBulk(List<MimeMessage> messages, {String? folderPath}) async {
+    if (!isConnected) throw Exception('Нет подключения к серверу');
+    if (messages.isEmpty) return;
+
+    final folders = await _client!.listMailboxes();
+    Mailbox? trash;
+    for (final f in folders) {
+      final p = f.path.toLowerCase();
+      if (p.contains('trash') || p.contains('deleted') || p.contains('корзин')) {
+        trash = f;
+        break;
+      }
+    }
+
+    final current = folderPath ?? 'INBOX';
+    final cl = current.toLowerCase();
+    final inTrash = cl.contains('trash') || cl.contains('deleted') || cl.contains('корзин');
+    final canMove = trash != null && !inTrash && trash.path != current;
+
+    await _select(folderPath);
+
+    for (final m in messages) {
+      Object? lastError;
+      var done = false;
+
+      if (canMove) {
+        try {
+          await _client!.moveMessage(m, trash!);
+          done = true;
+        } catch (e) {
+          lastError = e;
+        }
+      }
+
+      if (!done) {
+        try {
+          await _select(folderPath);
+          await _client!.deleteMessage(m, expunge: true);
+          done = true;
+        } catch (e) {
+          lastError = e;
+        }
+      }
+
+      if (!done) {
+        try {
+          await _select(folderPath);
+          final fresh = await _client!.fetchMessages(
+            count: 100,
+            page: 1,
+            fetchPreference: FetchPreference.envelope,
+          );
+          MimeMessage? match;
+          for (final f in fresh) {
+            if (m.uid != null && f.uid == m.uid) { match = f; break; }
+            if (m.uid == null && f.sequenceId == m.sequenceId) { match = f; break; }
+          }
+          if (match != null) {
+            if (canMove) {
+              await _client!.moveMessage(match, trash!);
+            } else {
+              await _client!.deleteMessage(match, expunge: true);
+            }
+            done = true;
+          }
+        } catch (e) {
+          lastError = e;
+        }
+      }
+
+      if (!done) {
+        throw Exception('Не удалось удалить письмо (id ${m.uid ?? m.sequenceId}): $lastError');
+      }
+    }
+  }) async {
     if (!isConnected) throw Exception('Not connected');
     final trash = await _findTrash();
     await _select(folderPath);
