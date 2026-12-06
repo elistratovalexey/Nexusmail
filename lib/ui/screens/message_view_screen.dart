@@ -11,7 +11,8 @@ import 'compose_screen.dart';
 class MessageViewScreen extends ConsumerStatefulWidget {
   final MimeMessage message;
   final String? folderPath;
-  const MessageViewScreen({super.key, required this.message, this.folderPath});
+  final bool embedded;
+  const MessageViewScreen({super.key, required this.message, this.folderPath, this.embedded = false});
   @override
   ConsumerState<MessageViewScreen> createState() => _MessageViewScreenState();
 }
@@ -24,6 +25,10 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
   @override
   void initState() {
     super.initState();
+    _load();
+  }
+
+  void _load() {
     _full = ref.read(mailServiceProvider).fetchFullMessage(widget.message, folderPath: widget.folderPath);
     _full.then((m) {
       if (mounted) setState(() => _loaded = m);
@@ -68,6 +73,84 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
   Widget build(BuildContext context) {
     final m = widget.message;
     final from = senderOf(m);
+
+    final content = FutureBuilder<MimeMessage>(
+      future: _full,
+      builder: (context, snap) {
+        if (snap.connectionState != ConnectionState.done) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (snap.hasError) return Center(child: Text('Ошибка: ${snap.error}'));
+        final msg = snap.data!;
+        final html = msg.decodeTextHtmlPart();
+        final plain = msg.decodeTextPlainPart();
+        final files = msg.findContentInfo(disposition: ContentDisposition.attachment);
+        return Stack(children: [
+          SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(subjectOf(m), style: Theme.of(context).textTheme.headlineSmall),
+              const SizedBox(height: 8),
+              Text('От: ${from?.personalName ?? ''} <${from?.email ?? ''}>'),
+              Text('Дата: ${dateTextOf(m)}'),
+              const Divider(height: 24),
+              if (html != null && html.trim().isNotEmpty)
+                HtmlWidget(html)
+              else
+                SelectableText(plain ?? '(пустое письмо)'),
+              if (files.isNotEmpty) ...[
+                const Divider(height: 32),
+                Text('Вложения (${files.length})', style: Theme.of(context).textTheme.titleMedium),
+                const SizedBox(height: 8),
+                ...files.map((f) => Card(
+                      child: ListTile(
+                        leading: Icon(_icon(f)),
+                        title: Text(f.fileName ?? 'вложение', overflow: TextOverflow.ellipsis),
+                        subtitle: Text(_size(f.size)),
+                        trailing: const Icon(Icons.download),
+                        onTap: _busy ? null : () => _openAttachment(msg, f),
+                      ),
+                    )),
+              ],
+            ]),
+          ),
+          if (_busy)
+            const Positioned.fill(
+              child: ColoredBox(color: Colors.black38, child: Center(child: CircularProgressIndicator())),
+            ),
+        ]);
+      },
+    );
+
+    if (widget.embedded) {
+      return Column(children: [
+        Row(children: [
+          IconButton(
+            tooltip: 'Ответить',
+            icon: const Icon(Icons.reply),
+            onPressed: _loaded == null
+                ? null
+                : () => Navigator.push(context, MaterialPageRoute(builder: (_) => ComposeScreen(original: _loaded))),
+          ),
+          IconButton(
+            tooltip: 'Переслать',
+            icon: const Icon(Icons.forward),
+            onPressed: _loaded == null
+                ? null
+                : () => Navigator.push(context, MaterialPageRoute(builder: (_) => ComposeScreen(original: _loaded, isForward: true))),
+          ),
+          const Spacer(),
+          IconButton(
+            tooltip: 'Закрыть',
+            icon: const Icon(Icons.close),
+            onPressed: () => ref.read(selectedMessageProvider.notifier).state = null,
+          ),
+        ]),
+        const Divider(height: 1),
+        Expanded(child: content),
+      ]);
+    }
+
     return Scaffold(
       appBar: AppBar(
         title: Text(subjectOf(m)),
@@ -88,53 +171,7 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
           ),
         ],
       ),
-      body: FutureBuilder<MimeMessage>(
-        future: _full,
-        builder: (context, snap) {
-          if (snap.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (snap.hasError) return Center(child: Text('Ошибка: ${snap.error}'));
-          final msg = snap.data!;
-          final html = msg.decodeTextHtmlPart();
-          final plain = msg.decodeTextPlainPart();
-          final files = msg.findContentInfo(disposition: ContentDisposition.attachment);
-          return Stack(children: [
-            SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(subjectOf(m), style: Theme.of(context).textTheme.headlineSmall),
-                const SizedBox(height: 8),
-                Text('От: ${from?.personalName ?? ''} <${from?.email ?? ''}>'),
-                Text('Дата: ${dateTextOf(m)}'),
-                const Divider(height: 24),
-                if (html != null && html.trim().isNotEmpty)
-                  HtmlWidget(html)
-                else
-                  SelectableText(plain ?? '(пустое письмо)'),
-                if (files.isNotEmpty) ...[
-                  const Divider(height: 32),
-                  Text('Вложения (${files.length})', style: Theme.of(context).textTheme.titleMedium),
-                  const SizedBox(height: 8),
-                  ...files.map((f) => Card(
-                        child: ListTile(
-                          leading: Icon(_icon(f)),
-                          title: Text(f.fileName ?? 'вложение', overflow: TextOverflow.ellipsis),
-                          subtitle: Text(_size(f.size)),
-                          trailing: const Icon(Icons.download),
-                          onTap: _busy ? null : () => _openAttachment(msg, f),
-                        ),
-                      )),
-                ],
-              ]),
-            ),
-            if (_busy)
-              const Positioned.fill(
-                child: ColoredBox(color: Colors.black38, child: Center(child: CircularProgressIndicator())),
-              ),
-          ]);
-        },
-      ),
+      body: content,
     );
   }
 }

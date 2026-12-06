@@ -41,6 +41,11 @@ void _toast(BuildContext context, String text) {
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 }
 
+void _exitSelection(WidgetRef ref) {
+  ref.read(selectionModeProvider.notifier).state = false;
+  ref.read(selectedIdsProvider.notifier).state = <String>{};
+}
+
 class AdaptiveMailList extends ConsumerWidget {
   const AdaptiveMailList({super.key});
 
@@ -71,6 +76,7 @@ class AdaptiveMailList extends ConsumerWidget {
 
     final path = ref.watch(selectedFolderPathProvider);
     final title = path == null ? 'Входящие' : folderLabel(path);
+    final opened = ref.watch(selectedMessageProvider);
 
     final compose = FloatingActionButton.extended(
       onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ComposeScreen())),
@@ -90,10 +96,19 @@ class AdaptiveMailList extends ConsumerWidget {
             ),
           ],
         ),
-        body: Row(children: const [
-          SizedBox(width: 280, child: _Sidebar()),
-          _MessagesPane(width: 400),
-          Expanded(child: Center(child: Text('Выберите письмо для просмотра', style: TextStyle(color: Colors.grey)))),
+        body: Row(children: [
+          const SizedBox(width: 280, child: _Sidebar()),
+          const _MessagesPane(width: 400),
+          Expanded(
+            child: opened == null
+                ? const Center(child: Text('Выберите письмо для просмотра', style: TextStyle(color: Colors.grey)))
+                : MessageViewScreen(
+                    key: ValueKey(msgKey(opened)),
+                    message: opened,
+                    folderPath: path,
+                    embedded: true,
+                  ),
+          ),
         ]),
         floatingActionButton: compose,
       );
@@ -128,6 +143,8 @@ class _Sidebar extends ConsumerWidget {
       await service.connect(a);
       ref.read(currentAccountProvider.notifier).state = a;
       ref.read(selectedFolderPathProvider.notifier).state = null;
+      ref.read(selectedMessageProvider.notifier).state = null;
+      _exitSelection(ref);
       ref.invalidate(foldersProvider);
     } catch (e) {
       if (context.mounted) _toast(context, 'Ошибка: $e');
@@ -144,6 +161,8 @@ class _Sidebar extends ConsumerWidget {
 
     void openFolder(String p) {
       ref.read(selectedFolderPathProvider.notifier).state = p;
+      ref.read(selectedMessageProvider.notifier).state = null;
+      _exitSelection(ref);
       if (!isWide) Navigator.pop(context);
     }
 
@@ -184,6 +203,8 @@ class _Sidebar extends ConsumerWidget {
                     ref.read(accountsProvider.notifier).removeAccount(current.id);
                     await ref.read(mailServiceProvider).disconnect();
                     ref.read(currentAccountProvider.notifier).state = null;
+                    ref.read(selectedMessageProvider.notifier).state = null;
+                    _exitSelection(ref);
                     ref.invalidate(foldersProvider);
                   },
           ),
@@ -220,75 +241,89 @@ class _MessagesPane extends ConsumerWidget {
   final double width;
   const _MessagesPane({required this.width});
 
-  Future<void> _actions(BuildContext context, WidgetRef ref, MimeMessage msg) async {
-    final folder = ref.read(selectedFolderPathProvider);
-    final service = ref.read(mailServiceProvider);
-    final notifier = ref.read(messagesProvider.notifier);
+  void _toggle(WidgetRef ref, MimeMessage m) {
+    final ids = {...ref.read(selectedIdsProvider)};
+    final k = msgKey(m);
+    if (ids.contains(k)) {
+      ids.remove(k);
+    } else {
+      ids.add(k);
+    }
+    ref.read(selectedIdsProvider.notifier).state = ids;
+    ref.read(selectionModeProvider.notifier).state = ids.isNotEmpty;
+  }
 
-    await showModalBottomSheet<void>(
+  List<MimeMessage> _selected(WidgetRef ref) {
+    final ids = ref.read(selectedIdsProvider);
+    return ref.read(messagesProvider).items.where((m) => ids.contains(msgKey(m))).toList();
+  }
+
+  Future<void> _bulkSeen(BuildContext context, WidgetRef ref, bool seen) async {
+    final msgs = _selected(ref);
+    if (msgs.isEmpty) return;
+    final ids = ref.read(selectedIdsProvider);
+    ref.read(bulkBusyProvider.notifier).state = true;
+    try {
+      await ref.read(mailServiceProvider).setSeenBulk(msgs, seen, folderPath: ref.read(selectedFolderPathProvider));
+      ref.read(messagesProvider.notifier).markSeenBulk(ids, seen);
+      _exitSelection(ref);
+    } catch (e) {
+      if (context.mounted) _toast(context, 'Ошибка: $e');
+    } finally {
+      ref.read(bulkBusyProvider.notifier).state = false;
+    }
+  }
+
+  Future<void> _bulkDelete(BuildContext context, WidgetRef ref) async {
+    final msgs = _selected(ref);
+    if (msgs.isEmpty) return;
+    final ids = ref.read(selectedIdsProvider);
+    ref.read(bulkBusyProvider.notifier).state = true;
+    try {
+      await ref.read(mailServiceProvider).removeBulk(msgs, folderPath: ref.read(selectedFolderPathProvider));
+      ref.read(messagesProvider.notifier).removeItems(ids);
+      ref.read(selectedMessageProvider.notifier).state = null;
+      _exitSelection(ref);
+      if (context.mounted) _toast(context, 'Удалено: ${msgs.length}');
+    } catch (e) {
+      if (context.mounted) _toast(context, 'Ошибка: $e');
+    } finally {
+      ref.read(bulkBusyProvider.notifier).state = false;
+    }
+  }
+
+  Future<void> _bulkMove(BuildContext context, WidgetRef ref) async {
+    final msgs = _selected(ref);
+    if (msgs.isEmpty) return;
+    final folder = ref.read(selectedFolderPathProvider);
+    final folders = ref.read(foldersProvider).asData?.value ?? <Mailbox>[];
+    final target = await showDialog<Mailbox>(
       context: context,
-      builder: (ctx) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          ListTile(
-            leading: Icon(msg.isSeen ? Icons.mark_email_unread : Icons.mark_email_read),
-            title: Text(msg.isSeen ? 'Отметить непрочитанным' : 'Отметить прочитанным'),
-            onTap: () async {
-              Navigator.pop(ctx);
-              try {
-                await service.setSeen(msg, !msg.isSeen, folderPath: folder);
-                notifier.markSeen(msg, !msg.isSeen);
-              } catch (e) {
-                if (context.mounted) _toast(context, 'Ошибка: $e');
-              }
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.drive_file_move),
-            title: const Text('Переместить в папку…'),
-            onTap: () async {
-              Navigator.pop(ctx);
-              final folders = ref.read(foldersProvider).asData?.value ?? <Mailbox>[];
-              if (!context.mounted) return;
-              final target = await showDialog<Mailbox>(
-                context: context,
-                builder: (dctx) => SimpleDialog(
-                  title: const Text('Выберите папку'),
-                  children: folders
-                      .where((f) => f.path != folder)
-                      .map((f) => SimpleDialogOption(
-                            onPressed: () => Navigator.pop(dctx, f),
-                            child: Text(folderLabel(f.path)),
-                          ))
-                      .toList(),
-                ),
-              );
-              if (target == null) return;
-              try {
-                await service.moveToFolder(msg, target, folderPath: folder);
-                notifier.removeItem(msg);
-                if (context.mounted) _toast(context, 'Перемещено в «${folderLabel(target.path)}»');
-              } catch (e) {
-                if (context.mounted) _toast(context, 'Ошибка: $e');
-              }
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.delete),
-            title: const Text('Удалить (в корзину)'),
-            onTap: () async {
-              Navigator.pop(ctx);
-              try {
-                await service.removeMessage(msg, folderPath: folder);
-                notifier.removeItem(msg);
-                if (context.mounted) _toast(context, 'Письмо удалено');
-              } catch (e) {
-                if (context.mounted) _toast(context, 'Ошибка: $e');
-              }
-            },
-          ),
-        ]),
+      builder: (dctx) => SimpleDialog(
+        title: const Text('Переместить в папку'),
+        children: folders
+            .where((f) => f.path != folder)
+            .map((f) => SimpleDialogOption(
+                  onPressed: () => Navigator.pop(dctx, f),
+                  child: Text(folderLabel(f.path)),
+                ))
+            .toList(),
       ),
     );
+    if (target == null) return;
+    final ids = ref.read(selectedIdsProvider);
+    ref.read(bulkBusyProvider.notifier).state = true;
+    try {
+      await ref.read(mailServiceProvider).moveBulk(msgs, target, folderPath: folder);
+      ref.read(messagesProvider.notifier).removeItems(ids);
+      ref.read(selectedMessageProvider.notifier).state = null;
+      _exitSelection(ref);
+      if (context.mounted) _toast(context, 'Перемещено: ${msgs.length}');
+    } catch (e) {
+      if (context.mounted) _toast(context, 'Ошибка: $e');
+    } finally {
+      ref.read(bulkBusyProvider.notifier).state = false;
+    }
   }
 
   @override
@@ -297,6 +332,11 @@ class _MessagesPane extends ConsumerWidget {
     final visible = ref.watch(visibleMessagesProvider);
     final folder = ref.watch(selectedFolderPathProvider);
     final notifier = ref.read(messagesProvider.notifier);
+    final selectionMode = ref.watch(selectionModeProvider);
+    final ids = ref.watch(selectedIdsProvider);
+    final busy = ref.watch(bulkBusyProvider);
+    final isWide = MediaQuery.of(context).size.width > 800;
+    final opened = ref.watch(selectedMessageProvider);
 
     Widget content;
     if (state.loading && state.items.isEmpty) {
@@ -341,19 +381,35 @@ class _MessagesPane extends ConsumerWidget {
               final msg = visible[i];
               final from = senderOf(msg);
               final label = from?.personalName ?? from?.email ?? '?';
+              final k = msgKey(msg);
+              final isChecked = ids.contains(k);
               return ListTile(
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => MessageViewScreen(message: msg, folderPath: folder)),
-                ),
-                onLongPress: () => _actions(context, ref, msg),
-                leading: CircleAvatar(child: Text(label.isNotEmpty ? label[0] : '?')),
+                selected: selectionMode ? isChecked : (opened != null && msgKey(opened) == k),
+                selectedTileColor: Theme.of(context).colorScheme.primaryContainer,
+                leading: selectionMode
+                    ? Checkbox(value: isChecked, onChanged: (_) => _toggle(ref, msg))
+                    : CircleAvatar(child: Text(label.isNotEmpty ? label[0] : '?')),
                 title: Text(subjectOf(msg),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontWeight: msg.isSeen ? FontWeight.normal : FontWeight.bold)),
                 subtitle: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
                 trailing: Text(dateTextOf(msg), style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                onTap: () {
+                  if (selectionMode) {
+                    _toggle(ref, msg);
+                    return;
+                  }
+                  if (isWide) {
+                    ref.read(selectedMessageProvider.notifier).state = msg;
+                  } else {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => MessageViewScreen(message: msg, folderPath: folder)),
+                    );
+                  }
+                },
+                onLongPress: () => _toggle(ref, msg),
               );
             },
           ),
@@ -364,26 +420,44 @@ class _MessagesPane extends ConsumerWidget {
     return SizedBox(
       width: width,
       child: Column(children: [
-        Padding(
-          padding: const EdgeInsets.all(12),
-          child: TextField(
-            decoration: InputDecoration(
-              hintText: 'Поиск по загруженным...',
-              prefixIcon: const Icon(Icons.search),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-              filled: true,
+        if (selectionMode)
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(children: [
+              IconButton(tooltip: 'Отменить выбор', icon: const Icon(Icons.close), onPressed: () => _exitSelection(ref)),
+              Text('Выбрано: ${ids.length}'),
+              if (busy)
+                const Padding(padding: EdgeInsets.all(12), child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)))
+              else ...[
+                IconButton(tooltip: 'Прочитано', icon: const Icon(Icons.mark_email_read), onPressed: ids.isEmpty ? null : () => _bulkSeen(context, ref, true)),
+                IconButton(tooltip: 'Непрочитано', icon: const Icon(Icons.mark_email_unread), onPressed: ids.isEmpty ? null : () => _bulkSeen(context, ref, false)),
+                IconButton(tooltip: 'Переместить', icon: const Icon(Icons.drive_file_move), onPressed: ids.isEmpty ? null : () => _bulkMove(context, ref)),
+                IconButton(tooltip: 'Удалить', icon: const Icon(Icons.delete), onPressed: ids.isEmpty ? null : () => _bulkDelete(context, ref)),
+              ],
+            ]),
+          )
+        else ...[
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: TextField(
+              decoration: InputDecoration(
+                hintText: 'Поиск по загруженным...',
+                prefixIcon: const Icon(Icons.search),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                filled: true,
+              ),
+              onChanged: (v) => ref.read(searchQueryProvider.notifier).state = v,
             ),
-            onChanged: (v) => ref.read(searchQueryProvider.notifier).state = v,
           ),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: Text('Загружено: ${state.items.length} · долгое нажатие = действия',
-                style: const TextStyle(fontSize: 12, color: Colors.grey)),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text('Загружено: ${state.items.length} · долгое нажатие = выбор',
+                  style: const TextStyle(fontSize: 12, color: Colors.grey)),
+            ),
           ),
-        ),
+        ],
         Expanded(child: content),
       ]),
     );

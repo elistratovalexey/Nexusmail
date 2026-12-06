@@ -40,6 +40,15 @@ class MailService {
     }
   }
 
+  Future<Mailbox?> _findTrash() async {
+    final folders = await _client!.listMailboxes();
+    for (final f in folders) {
+      final p = f.path.toLowerCase();
+      if (p.contains('trash') || p.contains('deleted') || p.contains('корзин')) return f;
+    }
+    return null;
+  }
+
   Future<List<Mailbox>> fetchFolders() async {
     if (!isConnected) throw Exception('Not connected');
     return _client!.listMailboxes();
@@ -48,11 +57,7 @@ class MailService {
   Future<List<MimeMessage>> fetchPage({String? folderPath, required int page, int pageSize = 30}) async {
     if (!isConnected) throw Exception('Not connected');
     await _select(folderPath);
-    return _client!.fetchMessages(
-      count: pageSize,
-      page: page,
-      fetchPreference: FetchPreference.envelope,
-    );
+    return _client!.fetchMessages(count: pageSize, page: page, fetchPreference: FetchPreference.envelope);
   }
 
   Future<MimeMessage> fetchFullMessage(MimeMessage message, {String? folderPath}) async {
@@ -61,36 +66,33 @@ class MailService {
     return _client!.fetchMessageContents(message, markAsSeen: true);
   }
 
-  Future<void> setSeen(MimeMessage message, bool seen, {String? folderPath}) async {
+  Future<void> setSeenBulk(List<MimeMessage> messages, bool seen, {String? folderPath}) async {
     if (!isConnected) throw Exception('Not connected');
     await _select(folderPath);
-    await _client!.flagMessage(message, isSeen: seen);
+    for (final m in messages) {
+      await _client!.flagMessage(m, isSeen: seen);
+    }
   }
 
-  Future<void> removeMessage(MimeMessage message, {String? folderPath}) async {
+  Future<void> removeBulk(List<MimeMessage> messages, {String? folderPath}) async {
     if (!isConnected) throw Exception('Not connected');
+    final trash = await _findTrash();
     await _select(folderPath);
-    final folders = await _client!.listMailboxes();
-    Mailbox? trash;
-    for (final f in folders) {
-      final p = f.path.toLowerCase();
-      if (p.contains('trash') || p.contains('deleted') || p.contains('корзин')) {
-        trash = f;
-        break;
+    for (final m in messages) {
+      if (trash != null) {
+        await _client!.moveMessage(m, trash);
+      } else {
+        await _client!.deleteMessage(m);
       }
     }
-    await _select(folderPath);
-    if (trash != null) {
-      await _client!.moveMessage(message, trash);
-    } else {
-      await _client!.deleteMessage(message);
-    }
   }
 
-  Future<void> moveToFolder(MimeMessage message, Mailbox target, {String? folderPath}) async {
+  Future<void> moveBulk(List<MimeMessage> messages, Mailbox target, {String? folderPath}) async {
     if (!isConnected) throw Exception('Not connected');
     await _select(folderPath);
-    await _client!.moveMessage(message, target);
+    for (final m in messages) {
+      await _client!.moveMessage(m, target);
+    }
   }
 
   Future<void> saveDraft({required String to, required String subject, required String body}) async {
@@ -100,8 +102,7 @@ class MailService {
       ..subject = subject
       ..text = body;
     if (to.trim().isNotEmpty) builder.to = [MailAddress('', to.trim())];
-    final msg = builder.buildMimeMessage();
-    await _client!.saveDraftMessage(msg);
+    await _client!.saveDraftMessage(builder.buildMimeMessage());
   }
 
   Future<void> sendEmail({required String to, required String subject, required String body}) async {
@@ -116,12 +117,7 @@ class MailService {
 
   Future<void> sendReply({required MimeMessage original, required String body, bool replyAll = false}) async {
     if (!isConnected || _currentAccount == null) throw Exception('Not connected');
-    final builder = MessageBuilder.prepareReplyToMessage(
-      original,
-      _from,
-      replyAll: replyAll,
-      quoteOriginalText: true,
-    );
+    final builder = MessageBuilder.prepareReplyToMessage(original, _from, replyAll: replyAll, quoteOriginalText: true);
     final quoted = builder.text ?? '';
     builder.text = quoted.isEmpty ? body : '$body\n\n$quoted';
     await _client!.sendMessageBuilder(builder);
@@ -129,12 +125,7 @@ class MailService {
 
   Future<void> sendForward({required MimeMessage original, required String to, required String body}) async {
     if (!isConnected || _currentAccount == null) throw Exception('Not connected');
-    final builder = MessageBuilder.prepareForwardMessage(
-      original,
-      from: _from,
-      quoteMessage: true,
-      forwardAttachments: true,
-    );
+    final builder = MessageBuilder.prepareForwardMessage(original, from: _from, quoteMessage: true, forwardAttachments: true);
     builder.to = [MailAddress('', to)];
     final quoted = builder.text ?? '';
     builder.text = quoted.isEmpty ? body : '$body\n\n$quoted';
