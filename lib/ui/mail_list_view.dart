@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:enough_mail/enough_mail.dart';
 import '../models/account.dart';
@@ -49,6 +50,47 @@ bool isSystemFolder(String path) {
       l.contains('deleted') ||
       l.contains('junk') ||
       l.contains('spam');
+}
+
+
+class _Row {
+  final String? header;
+  final MimeMessage? mail;
+  const _Row.header(String this.header) : mail = null;
+  const _Row.mail(MimeMessage this.mail) : header = null;
+}
+
+const _months = [
+  'января', 'февраля', 'марта', 'апреля', 'мая', 'июня',
+  'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'
+];
+
+String _groupLabel(DateTime? d) {
+  if (d == null) return 'Без даты';
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  final day = DateTime(d.year, d.month, d.day);
+  final diff = today.difference(day).inDays;
+  if (diff == 0) return 'Сегодня';
+  if (diff == 1) return 'Вчера';
+  if (diff > 1 && diff < 7) return 'На этой неделе';
+  if (d.year == now.year) return '${d.day} ${_months[d.month - 1]}';
+  return '${d.day} ${_months[d.month - 1]} ${d.year}';
+}
+
+List<_Row> _buildRows(List<MimeMessage> list, bool grouped) {
+  if (!grouped) return list.map((m) => _Row.mail(m)).toList();
+  final out = <_Row>[];
+  String? last;
+  for (final m in list) {
+    final h = _groupLabel(dateOf(m));
+    if (h != last) {
+      out.add(_Row.header(h));
+      last = h;
+    }
+    out.add(_Row.mail(m));
+  }
+  return out;
 }
 
 void _toast(BuildContext context, String text) {
