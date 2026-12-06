@@ -27,6 +27,14 @@ String dateTextOf(MimeMessage m) {
   return raw == null ? '' : raw.toString();
 }
 
+DateTime? dateOf(MimeMessage m) {
+  final d = m.decodeDate();
+  if (d != null) return d;
+  final raw = m.envelope?.date;
+  if (raw == null) return null;
+  return DateTime.tryParse(raw.toString());
+}
+
 final appVersionProvider = FutureProvider<String>((ref) async {
   final info = await PackageInfo.fromPlatform();
   return info.version;
@@ -210,9 +218,11 @@ final messagesProvider = StateNotifierProvider<MessagesNotifier, MessagesState>(
 
 final visibleMessagesProvider = Provider<List<MimeMessage>>((ref) {
   final state = ref.watch(messagesProvider);
-  final newest = ref.watch(settingsProvider.select((s) => s.newestFirst));
+  final desc = ref.watch(settingsProvider.select((s) => s.newestFirst));
+  final field = ref.watch(settingsProvider.select((s) => s.sortField));
   final starredOnly = ref.watch(starredOnlyProvider);
   final q = ref.watch(searchQueryProvider).trim().toLowerCase();
+
   var list = state.items;
   if (starredOnly) list = list.where((m) => m.isFlagged).toList();
   if (q.isNotEmpty) {
@@ -224,7 +234,35 @@ final visibleMessagesProvider = Provider<List<MimeMessage>>((ref) {
       return s.contains(q) || email.contains(q) || name.contains(q);
     }).toList();
   }
-  return newest ? list : list.reversed.toList();
+
+  String senderLabel(MimeMessage m) {
+    final s = senderOf(m);
+    return (s?.personalName ?? s?.email ?? '').toLowerCase();
+  }
+
+  int compare(MimeMessage a, MimeMessage b) {
+    switch (field) {
+      case 'sender':
+        return senderLabel(a).compareTo(senderLabel(b));
+      case 'subject':
+        return subjectOf(a).toLowerCase().compareTo(subjectOf(b).toLowerCase());
+      default:
+        final da = dateOf(a)!;
+        final db = dateOf(b)!;
+        return da.compareTo(db);
+    }
+  }
+
+  if (field == 'date') {
+    final dated = list.where((m) => dateOf(m) != null).toList();
+    final undated = list.where((m) => dateOf(m) == null).toList();
+    dated.sort(compare);
+    final ordered = desc ? dated.reversed.toList() : dated;
+    return [...ordered, ...undated];
+  }
+
+  final sorted = [...list]..sort(compare);
+  return desc ? sorted.reversed.toList() : sorted;
 });
 
 final unreadCountProvider = Provider<int>((ref) {

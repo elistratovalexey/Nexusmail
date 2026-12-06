@@ -139,6 +139,21 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
               const Divider(height: 1),
               ListTile(
+                leading: const Icon(Icons.sort),
+                title: const Text('Сортировать по'),
+                trailing: DropdownButton<String>(
+                  value: s.sortField,
+                  underline: const SizedBox.shrink(),
+                  items: const [
+                    DropdownMenuItem(value: 'date', child: Text('Дате')),
+                    DropdownMenuItem(value: 'sender', child: Text('Отправителю')),
+                    DropdownMenuItem(value: 'subject', child: Text('Теме')),
+                  ],
+                  onChanged: (v) => v == null ? null : n.update(s.copyWith(sortField: v)),
+                ),
+              ),
+              const Divider(height: 1),
+              ListTile(
                 leading: const Icon(Icons.autorenew),
                 title: const Text('Проверка новых писем'),
                 trailing: DropdownButton<int>(
@@ -160,8 +175,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             child: Column(children: [
               SwitchListTile(
                 secondary: const Icon(Icons.swap_vert),
-                title: const Text('Сначала новые'),
-                subtitle: const Text('Порядок загруженных писем'),
+                title: Text(s.sortField == 'date' ? 'Сначала новые' : 'Обратный порядок'),
+                subtitle: const Text('Направление сортировки'),
                 value: s.newestFirst,
                 onChanged: (v) => n.update(s.copyWith(newestFirst: v)),
               ),
