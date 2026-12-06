@@ -162,15 +162,31 @@ class MessagesNotifier extends StateNotifier<MessagesState> {
     }
   }
 
-  Future<void> checkForNew() async {
+Future<void> checkForNew() async {
     if (!mounted) return;
     if (state.loading || state.loadingMore || state.items.isEmpty) return;
     try {
       final list = await _service.fetchPage(folderPath: _folder, page: 1, pageSize: _pageSize);
       if (!mounted) return;
-      final known = state.items.map((m) => m.uid ?? m.sequenceId).toSet();
-      final fresh = list.where((m) => !known.contains(m.uid ?? m.sequenceId)).toList();
-      if (fresh.isEmpty) return;
+      final byKey = <String, MimeMessage>{};
+      for (final m in state.items) {
+        byKey[msgKey(m)] = m;
+      }
+      var flagsChanged = false;
+      for (final srv in list) {
+        final local = byKey[msgKey(srv)];
+        if (local == null) continue;
+        if (local.isSeen != srv.isSeen) {
+          local.isSeen = srv.isSeen;
+          flagsChanged = true;
+        }
+        if (local.isFlagged != srv.isFlagged) {
+          local.isFlagged = srv.isFlagged;
+          flagsChanged = true;
+        }
+      }
+      final fresh = list.where((m) => !byKey.containsKey(msgKey(m))).toList();
+      if (fresh.isEmpty && !flagsChanged) return;
       final merged = [...fresh, ...state.items];
       state = state.copyWith(items: merged, newCount: state.newCount + fresh.length);
       _persist(merged);

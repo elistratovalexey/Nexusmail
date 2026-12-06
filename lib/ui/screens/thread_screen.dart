@@ -44,8 +44,13 @@ class ThreadScreen extends ConsumerWidget {
                   if (m.isFlagged) const Padding(padding: EdgeInsets.only(right: 4), child: Icon(Icons.star, color: Colors.amber, size: 16)),
                   Text(dateTextOf(m), style: const TextStyle(fontSize: 11, color: Colors.grey)),
                 ]),
-                onTap: () => Navigator.push(
-                    context, MaterialPageRoute(builder: (_) => MessageViewScreen(message: m, folderPath: folderPath))),
+                onTap: () {
+                  if (!m.isSeen) {
+                    ref.read(messagesProvider.notifier).markSeenBulk({msgKey(m)}, true);
+                  }
+                  Navigator.push(context,
+                      MaterialPageRoute(builder: (_) => MessageViewScreen(message: m, folderPath: folderPath)));
+                },
               );
             },
           ),

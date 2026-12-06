@@ -26,9 +26,17 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
   void initState() {
     super.initState();
     _full = ref.read(mailServiceProvider).fetchFullMessage(widget.message, folderPath: widget.folderPath);
-    _full.then((m) {
-      if (mounted) setState(() => _loaded = m);
-    }).catchError((_) {});
+    _full.then((m) async {
+                if (!mounted) return;
+                setState(() => _loaded = m);
+                final key = msgKey(widget.message);
+                ref.read(messagesProvider.notifier).markSeenBulk({key}, true);
+                try {
+                  await ref
+                      .read(mailServiceProvider)
+                      .setSeenBulk([widget.message], true, folderPath: widget.folderPath);
+                } catch (_) {}
+              }).catchError((_) {});
   }
 
   bool get _isDraft => (widget.folderPath ?? '').toLowerCase().contains('draft');
@@ -108,6 +116,31 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
     }
   }
 
+  Future<void> _share() async {
+    final msg = _loaded;
+    if (msg == null) return;
+    final text = msg.decodeTextPlainPart() ?? msg.decodeTextHtmlPart() ?? '';
+    await Share.share('${subjectOf(widget.message)}\n\n$text');
+  }
+
+  Future<void> _exportEml() async {
+    final msg = _loaded;
+    if (msg == null) return;
+    setState(() => _busy = true);
+    try {
+      final raw = subjectOf(widget.message).replaceAll(RegExp(r'[\\/:*?"<>|]'), '_').trim();
+      final name = raw.isEmpty ? 'message' : raw;
+      final dir = await getTemporaryDirectory();
+      final file = File('${dir.path}/$name.eml');
+      await file.writeAsString(msg.renderMessage());
+      await Share.shareXFiles([XFile(file.path)], text: '$name.eml');
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Ошибка: $e')));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   String _size(int? b) {
     if (b == null) return '';
     if (b < 1024) return '$b Б';
@@ -166,6 +199,8 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
     final moreBtn = PopupMenuButton<String>(
       tooltip: 'Ещё',
       onSelected: (v) {
+                  if (v == 'share') _share();
+                  if (v == 'eml') _exportEml();
         if (v == 'unread') _markUnread();
         if (v == 'move') _move();
         if (v == 'delete') _delete();
@@ -173,6 +208,8 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
       },
       itemBuilder: (ctx) => [
         if (_isDraft) const PopupMenuItem(value: 'edit', child: Text('Редактировать черновик')),
+                  const PopupMenuItem(value: 'share', child: Text('Поделиться текстом')),
+                  const PopupMenuItem(value: 'eml', child: Text('Сохранить как .eml')),
         const PopupMenuItem(value: 'unread', child: Text('Отметить непрочитанным')),
         const PopupMenuItem(value: 'move', child: Text('Переместить…')),
         const PopupMenuItem(value: 'delete', child: Text('Удалить')),
