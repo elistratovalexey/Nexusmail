@@ -1,64 +1,120 @@
-name: Flutter Build CI
+name: Build and Release
 
 on:
   workflow_dispatch:
+    inputs:
+      bump:
+        description: 'Тип версии'
+        required: true
+        default: 'patch'
+        type: choice
+        options: [patch, minor, major]
   push:
-    branches: [ main, master ]
+    branches: [ main ]
 
 permissions:
   contents: write
 
+concurrency:
+  group: build-main
+  cancel-in-progress: true
+
 jobs:
-  build-android:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      build: ${{ steps.v.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: v
+        run: |
+          CUR=$(grep -m1 '^version:' pubspec.yaml | sed 's/^version:[[:space:]]*//')
+          BASE=${CUR%%+*}
+          BUILD=${CUR##*+}
+          if [ "$BUILD" = "$CUR" ]; then BUILD=0; fi
+          IFS='.' read -r MA MI PA <<< "$BASE"
+          MA=${MA:-1}; MI=${MI:-0}; PA=${PA:-0}
+          case "${{ github.event.inputs.bump }}" in
+            major) MA=$((MA+1)); MI=0; PA=0 ;;
+            minor) MI=$((MI+1)); PA=0 ;;
+            *) PA=$((PA+1)) ;;
+          esac
+          NEW="$MA.$MI.$PA"
+          NB=$((BUILD+1))
+          sed -i "s/^version: .*/version: $NEW+$NB/" pubspec.yaml
+          printf '%s\n' "$NEW" > version.txt
+          echo "version=$NEW" >> "$GITHUB_OUTPUT"
+          echo "build=$NB" >> "$GITHUB_OUTPUT"
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add pubspec.yaml version.txt
+          git commit -m "chore: version ${{ steps.v.outputs.version }} [skip ci]" || echo "nothing"
+          git pull --rebase origin main
+          git push origin main
+
+  android:
+    needs: version
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Setup Java
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-java@v4
         with:
           distribution: 'zulu'
           java-version: '17'
-      - name: Setup Flutter
-        uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
           cache: true
-      - name: Install dependencies
-        run: flutter pub get
-      - name: Generate app icons
-        run: flutter pub run flutter_launcher_icons
-      - name: Build APK
-        run: flutter build apk --release
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
+      - run: flutter pub get
+      - run: flutter pub run flutter_launcher_icons
+      - run: flutter build apk --release --build-name=${{ needs.version.outputs.version }} --build-number=${{ needs.version.outputs.build }}
+      - run: cp build/app/outputs/flutter-apk/app-release.apk NexusMail-${{ needs.version.outputs.version }}.apk
+      - uses: actions/upload-artifact@v4
         with:
-          name: nexusmail-android-v$(cat version.txt)
-          path: build/app/outputs/flutter-apk/app-release.apk
+          name: NexusMail-android-${{ needs.version.outputs.version }}
+          path: NexusMail-${{ needs.version.outputs.version }}.apk
           retention-days: 30
 
-  build-windows:
+  windows:
+    needs: version
     runs-on: windows-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Setup Flutter
-        uses: subosito/flutter-action@v2
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
           cache: true
-      - name: Install dependencies
-        run: flutter pub get
-      - name: Generate app icons
-        run: flutter pub run flutter_launcher_icons
-      - name: Build Windows
-        run: flutter build windows --release
-      - name: Archive
-        shell: pwsh
-        run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath nexusmail-windows.zip
-      - name: Upload ZIP
-        uses: actions/upload-artifact@v4
+      - run: flutter pub get
+      - run: flutter pub run flutter_launcher_icons
+      - run: flutter build windows --release --build-name=${{ needs.version.outputs.version }} --build-number=${{ needs.version.outputs.build }}
+      - shell: pwsh
+        run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath NexusMail-${{ needs.version.outputs.version }}-windows.zip
+      - uses: actions/upload-artifact@v4
         with:
-          name: nexusmail-windows
-          path: nexusmail-windows.zip
+          name: NexusMail-windows-${{ needs.version.outputs.version }}
+          path: NexusMail-${{ needs.version.outputs.version }}-windows.zip
           retention-days: 30
+
+  release:
+    needs: [version, android, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "v${{ needs.version.outputs.version }}" dist/* \
+            --title "NexusMail v${{ needs.version.outputs.version }}" \
+            --notes "Автоматическая сборка. Android APK и Windows ZIP."
