@@ -5,6 +5,7 @@ import '../../providers/mail_providers.dart';
 import '../../providers/settings_providers.dart';
 import '../../services/update_service.dart';
 import '../../services/cloud_service.dart';
+import '../../services/message_store.dart';
 import 'accounts_screen.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -240,6 +241,66 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 const SizedBox(height: 8),
                 const Text('Добавляется в конец новых писем, ответов и пересылок.',
                     style: TextStyle(fontSize: 12, color: Colors.grey)),
+              ]),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: const [
+                  Icon(Icons.storage_outlined),
+                  SizedBox(width: 10),
+                  Text('Кэш писем и вложений', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                ]),
+                const SizedBox(height: 6),
+                const Text(
+                    'Текст писем и вложения сохраняются на устройстве навсегда и повторно не скачиваются. '
+                    'Письма открываются даже без сети.',
+                    style: TextStyle(fontSize: 12, color: Colors.grey)),
+                const SizedBox(height: 10),
+                FutureBuilder<Map<String, int>>(
+                  future: MessageStore.stats(),
+                  builder: (ctx, snap) {
+                    final d = snap.data ?? const {'count': 0, 'bytes': 0};
+                    final mb = (d['bytes']! / 1048576).toStringAsFixed(1);
+                    return Text('Писем сохранено: ${d['count']} · объём: $mb МБ',
+                        style: const TextStyle(fontSize: 13));
+                  },
+                ),
+                const SizedBox(height: 10),
+                Wrap(spacing: 8, children: [
+                  OutlinedButton.icon(
+                    onPressed: () => setState(() {}),
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('Пересчитать'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      final ok = await showDialog<bool>(
+                        context: context,
+                        builder: (ctx) => AlertDialog(
+                          title: const Text('Очистить кэш?'),
+                          content: const Text('Сохранённые тексты писем и вложения будут удалены с устройства.'),
+                          actions: [
+                            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Отмена')),
+                            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Очистить')),
+                          ],
+                        ),
+                      );
+                      if (ok != true) return;
+                      await MessageStore.clearAll();
+                      if (context.mounted) {
+                        setState(() {});
+                        ScaffoldMessenger.of(context)
+                            .showSnackBar(const SnackBar(content: Text('Кэш очищен')));
+                      }
+                    },
+                    icon: const Icon(Icons.delete_sweep_outlined),
+                    label: const Text('Очистить кэш'),
+                  ),
+                ]),
               ]),
             ),
           ),

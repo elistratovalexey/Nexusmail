@@ -3,10 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:enough_mail/enough_mail.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../providers/mail_providers.dart';
 import '../../providers/settings_providers.dart';
+import '../../services/message_store.dart';
 import 'compose_screen.dart';
 
 class MessageViewScreen extends ConsumerStatefulWidget {
@@ -19,30 +19,44 @@ class MessageViewScreen extends ConsumerStatefulWidget {
 }
 
 class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
-  late Future<MimeMessage> _full;
-  MimeMessage? _loaded;
+  late Future<StoredMessage> _future;
+  StoredMessage? _stored;
   bool _busy = false;
+  bool _offline = false;
 
   @override
   void initState() {
     super.initState();
-    _full = ref.read(mailServiceProvider).fetchFullMessage(widget.message, folderPath: widget.folderPath);
-    _full.then((m) async {
-                if (!mounted) return;
-                setState(() => _loaded = m);
-                final key = msgKey(widget.message);
-                ref.read(messagesProvider.notifier).markSeenBulk({key}, true);
-                try {
-                  await ref
-                      .read(mailServiceProvider)
-                      .setSeenBulk([widget.message], true, folderPath: widget.folderPath);
-                } catch (_) {}
-              }).catchError((_) {});
+    _open(false);
+  }
+
+  void _open(bool force) {
+    _future = ref.read(mailServiceProvider).openMessage(widget.message,
+        folderPath: widget.folderPath, forceRefresh: force);
+    _future.then((s) async {
+      if (!mounted) return;
+      setState(() {
+        _stored = s;
+        _offline = !ref.read(mailServiceProvider).isConnected;
+      });
+      final key = msgKey(widget.message);
+      ref.read(messagesProvider.notifier).markSeenBulk({key}, true);
+      try {
+        await ref.read(mailServiceProvider).setSeenBulk([widget.message], true, folderPath: widget.folderPath);
+      } catch (_) {}
+    }).catchError((_) {});
   }
 
   bool get _isDraft => (widget.folderPath ?? '').toLowerCase().contains('draft');
+  bool get _flagged => widget.message.isFlagged;
 
-  bool get _flagged => (_loaded ?? widget.message).isFlagged;
+  String get _quoted {
+    final s = _stored;
+    if (s == null) return '';
+    final body = s.plain.isNotEmpty ? s.plain : (s.html ?? '');
+    final lines = body.split('\n').map((l) => '> $l').join('\n');
+    return '${s.date} ${s.fromName} <${s.fromEmail}>:\n$lines';
+  }
 
   void _closeIfNeeded() {
     if (widget.embedded) {
@@ -52,36 +66,88 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
     }
   }
 
-  Future<void> _editDraft() async {
-    await Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => ComposeScreen(draft: _loaded, folderPath: widget.folderPath)),
+  void _toast(String t) {
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
+  }
+
+  Widget _themed(Widget child) {
+    final mode = ref.watch(settingsProvider.select((s) => s.readerThemeMode));
+    if (mode == ThemeMode.system) return child;
+    final data = ThemeData(
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: const Color(0xFF2F6BFF),
+        brightness: mode == ThemeMode.dark ? Brightness.dark : Brightness.light,
+      ),
+      useMaterial3: true,
     );
-    if (!mounted) return;
-    ref.read(messagesProvider.notifier).refresh();
-    if (widget.embedded) ref.read(selectedMessageProvider.notifier).state = null;
+    return Theme(
+      data: data,
+      child: ColoredBox(
+        color: data.colorScheme.surface,
+        child: DefaultTextStyle(
+          style: (data.textTheme.bodyMedium ?? const TextStyle()).copyWith(color: data.colorScheme.onSurface),
+          child: child,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openAttachment(StoredAttachment a) async {
+    setState(() => _busy = true);
+    try {
+      final path = await ref
+          .read(mailServiceProvider)
+          .ensureAttachmentFile(widget.message, a, folderPath: widget.folderPath);
+      await Share.shareXFiles([XFile(path)], text: a.fileName);
+    } catch (e) {
+      _toast('Ошибка: $e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _shareText() async {
+    final s = _stored;
+    if (s == null) return;
+    await Share.share('${s.subject}\n\n${s.plain.isNotEmpty ? s.plain : (s.html ?? '')}');
+  }
+
+  Future<void> _exportEml() async {
+    final s = _stored;
+    if (s == null) return;
+    setState(() => _busy = true);
+    try {
+      final dir = await MessageStore.dirFor(
+          ref.read(currentAccountProvider)?.id ?? 'none', widget.folderPath, s.id);
+      final name = MessageStore.safe(s.subject.isEmpty ? 'message' : s.subject);
+      final file = File('${dir.path}${MessageStore.sep}$name.eml');
+      await file.writeAsString(ref.read(mailServiceProvider).cachedEml(s), flush: true);
+      await Share.shareXFiles([XFile(file.path)], text: '$name.eml');
+    } catch (e) {
+      _toast('Ошибка: $e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _toggleStar() async {
     final target = !_flagged;
-    final keys = {msgKey(widget.message)};
     try {
       await ref.read(mailServiceProvider).setFlaggedBulk([widget.message], target, folderPath: widget.folderPath);
-      ref.read(messagesProvider.notifier).markFlaggedBulk(keys, target);
+      ref.read(messagesProvider.notifier).markFlaggedBulk({msgKey(widget.message)}, target);
       if (mounted) setState(() {});
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Ошибка: $e')));
+      _toast('Ошибка: $e');
     }
   }
 
   Future<void> _markUnread() async {
-    final keys = {msgKey(widget.message)};
     try {
       await ref.read(mailServiceProvider).setSeenBulk([widget.message], false, folderPath: widget.folderPath);
-      ref.read(messagesProvider.notifier).markSeenBulk(keys, false);
+      ref.read(messagesProvider.notifier).markSeenBulk({msgKey(widget.message)}, false);
       _closeIfNeeded();
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Ошибка: $e')));
+      _toast('Ошибка: $e');
     }
   }
 
@@ -103,7 +169,7 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
       ref.read(messagesProvider.notifier).removeItems({msgKey(widget.message)});
       _closeIfNeeded();
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Ошибка: $e')));
+      _toast('Ошибка: $e');
     }
   }
 
@@ -113,56 +179,16 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
       ref.read(messagesProvider.notifier).removeItems({msgKey(widget.message)});
       _closeIfNeeded();
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Ошибка: $e')));
+      _toast('Ошибка: $e');
     }
   }
 
-  Future<void> _share() async {
-    final msg = _loaded;
-    if (msg == null) return;
-    final text = msg.decodeTextPlainPart() ?? msg.decodeTextHtmlPart() ?? '';
-    await Share.share('${subjectOf(widget.message)}\n\n$text');
-  }
-
-  Future<void> _exportEml() async {
-    final msg = _loaded;
-    if (msg == null) return;
-    setState(() => _busy = true);
-    try {
-      final raw = subjectOf(widget.message).replaceAll(RegExp(r'[\\/:*?"<>|]'), '_').trim();
-      final name = raw.isEmpty ? 'message' : raw;
-      final dir = await getTemporaryDirectory();
-      final file = File('${dir.path}/$name.eml');
-      await file.writeAsString(msg.renderMessage());
-      await Share.shareXFiles([XFile(file.path)], text: '$name.eml');
-    } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Ошибка: $e')));
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Widget _themed(Widget child) {
-    final mode = ref.watch(settingsProvider.select((s) => s.readerThemeMode));
-    if (mode == ThemeMode.system) return child;
-    const seed = Color(0xFF2F6BFF);
-    final data = ThemeData(
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: seed,
-        brightness: mode == ThemeMode.dark ? Brightness.dark : Brightness.light,
-      ),
-      useMaterial3: true,
-    );
-    return Theme(
-      data: data,
-      child: ColoredBox(
-        color: data.colorScheme.surface,
-        child: DefaultTextStyle(
-          style: (data.textTheme.bodyMedium ?? const TextStyle()).copyWith(color: data.colorScheme.onSurface),
-          child: child,
-        ),
-      ),
-    );
+  Future<void> _editDraft() async {
+    await Navigator.push(context,
+        MaterialPageRoute(builder: (_) => ComposeScreen(draft: widget.message, folderPath: widget.folderPath)));
+    if (!mounted) return;
+    ref.read(messagesProvider.notifier).refresh();
+    if (widget.embedded) ref.read(selectedMessageProvider.notifier).state = null;
   }
 
   String _size(int? b) {
@@ -172,127 +198,125 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
     return '${(b / 1048576).toStringAsFixed(1)} МБ';
   }
 
-  IconData _icon(ContentInfo i) {
-    if (i.isImage) return Icons.image;
-    if (i.isVideo) return Icons.movie;
-    if (i.isAudio) return Icons.audiotrack;
-    if (i.isText) return Icons.description;
-    return Icons.insert_drive_file;
-  }
-
-  Future<void> _openAttachment(MimeMessage msg, ContentInfo info) async {
-    setState(() => _busy = true);
-    try {
-      final part = msg.getPart(info.fetchId);
-      final bytes = part?.decodeContentBinary();
-      if (bytes == null) throw Exception('Вложение недоступно');
-      final dir = await getTemporaryDirectory();
-      final raw = info.fileName ?? 'attachment_${info.fetchId}';
-      final name = raw.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
-      final file = File('${dir.path}/$name');
-      await file.writeAsBytes(bytes);
-      await Share.shareXFiles([XFile(file.path)], text: name);
-    } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Ошибка: $e')));
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
   List<Widget> _actions() {
-    final replyBtn = IconButton(
-      tooltip: 'Ответить',
-      icon: const Icon(Icons.reply),
-      onPressed: _loaded == null
-          ? null
-          : () => Navigator.push(context, MaterialPageRoute(builder: (_) => ComposeScreen(original: _loaded))),
-    );
-    final fwdBtn = IconButton(
-      tooltip: 'Переслать',
-      icon: const Icon(Icons.forward),
-      onPressed: _loaded == null
-          ? null
-          : () => Navigator.push(
-              context, MaterialPageRoute(builder: (_) => ComposeScreen(original: _loaded, isForward: true))),
-    );
-    final starBtn = IconButton(
-      tooltip: _flagged ? 'Убрать звезду' : 'В избранное',
-      icon: Icon(_flagged ? Icons.star : Icons.star_border, color: _flagged ? Colors.amber : null),
-      onPressed: _busy ? null : _toggleStar,
-    );
-    final moreBtn = PopupMenuButton<String>(
-      tooltip: 'Ещё',
-      onSelected: (v) {
-                  if (v == 'share') _share();
-                  if (v == 'eml') _exportEml();
-        if (v == 'unread') _markUnread();
-        if (v == 'move') _move();
-        if (v == 'delete') _delete();
-        if (v == 'edit') _editDraft();
-      },
-      itemBuilder: (ctx) => [
-        if (_isDraft) const PopupMenuItem(value: 'edit', child: Text('Редактировать черновик')),
-                  const PopupMenuItem(value: 'share', child: Text('Поделиться текстом')),
-                  const PopupMenuItem(value: 'eml', child: Text('Сохранить как .eml')),
-        const PopupMenuItem(value: 'unread', child: Text('Отметить непрочитанным')),
-        const PopupMenuItem(value: 'move', child: Text('Переместить…')),
-        const PopupMenuItem(value: 'delete', child: Text('Удалить')),
-      ],
-    );
-    return [replyBtn, fwdBtn, starBtn, moreBtn];
+    return [
+      IconButton(
+        tooltip: 'Ответить',
+        icon: const Icon(Icons.reply),
+        onPressed: _stored == null
+            ? null
+            : () => Navigator.push(context,
+                MaterialPageRoute(builder: (_) => ComposeScreen(original: widget.message, quotedText: _quoted))),
+      ),
+      IconButton(
+        tooltip: 'Переслать',
+        icon: const Icon(Icons.forward),
+        onPressed: _stored == null
+            ? null
+            : () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                    builder: (_) => ComposeScreen(
+                        original: widget.message, isForward: true, quotedText: _quoted))),
+      ),
+      IconButton(
+        tooltip: _flagged ? 'Убрать звезду' : 'В избранное',
+        icon: Icon(_flagged ? Icons.star : Icons.star_border, color: _flagged ? Colors.amber : null),
+        onPressed: _busy ? null : _toggleStar,
+      ),
+      IconButton(
+        tooltip: 'Скачать заново с сервера',
+        icon: const Icon(Icons.cloud_download_outlined),
+        onPressed: _busy ? null : () => setState(() => _open(true)),
+      ),
+      PopupMenuButton<String>(
+        tooltip: 'Ещё',
+        onSelected: (v) {
+          if (v == 'share') _shareText();
+          if (v == 'eml') _exportEml();
+          if (v == 'unread') _markUnread();
+          if (v == 'move') _move();
+          if (v == 'delete') _delete();
+          if (v == 'edit') _editDraft();
+        },
+        itemBuilder: (ctx) => [
+          if (_isDraft) const PopupMenuItem(value: 'edit', child: Text('Редактировать черновик')),
+          const PopupMenuItem(value: 'share', child: Text('Поделиться текстом')),
+          const PopupMenuItem(value: 'eml', child: Text('Сохранить как .eml')),
+          const PopupMenuItem(value: 'unread', child: Text('Отметить непрочитанным')),
+          const PopupMenuItem(value: 'move', child: Text('Переместить…')),
+          const PopupMenuItem(value: 'delete', child: Text('Удалить')),
+        ],
+      ),
+    ];
   }
 
   @override
   Widget build(BuildContext context) {
-    final m = widget.message;
-    final from = senderOf(m);
-
-    final content = FutureBuilder<MimeMessage>(
-      future: _full,
+    final cs = Theme.of(context).colorScheme;
+    final content = FutureBuilder<StoredMessage>(
+      future: _future,
       builder: (context, snap) {
         if (snap.connectionState != ConnectionState.done) {
           return const Center(child: CircularProgressIndicator());
         }
         if (snap.hasError) return Center(child: Text('Ошибка: ${snap.error}'));
-        final msg = snap.data!;
-        final html = msg.decodeTextHtmlPart();
-        final plain = msg.decodeTextPlainPart();
-        final files = msg.findContentInfo(disposition: ContentDisposition.attachment);
+        final s = snap.data!;
+        final html = s.html;
         return Stack(children: [
           SingleChildScrollView(
             padding: const EdgeInsets.all(16),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
-                Expanded(child: SelectableText(subjectOf(m), style: Theme.of(context).textTheme.headlineSmall)),
-                if (msg.isFlagged) const Icon(Icons.star, color: Colors.amber),
+                Expanded(child: SelectableText(s.subject, style: Theme.of(context).textTheme.headlineSmall)),
+                if (_flagged) const Icon(Icons.star, color: Colors.amber),
               ]),
               const SizedBox(height: 8),
-              Text('От: ${from?.personalName ?? ''} <${from?.email ?? ''}>'),
-              Text('Дата: ${dateTextOf(m)}'),
+              Text('От: ${s.fromName} <${s.fromEmail}>'),
+              Text('Дата: ${s.date}'),
+              const SizedBox(height: 6),
+              Wrap(spacing: 6, children: [
+                Chip(
+                  visualDensity: VisualDensity.compact,
+                  avatar: Icon(_offline ? Icons.cloud_off : Icons.download_done, size: 16),
+                  label: Text(_offline ? 'Из памяти устройства (офлайн)' : 'Сохранено на устройстве',
+                      style: const TextStyle(fontSize: 11)),
+                ),
+                Chip(
+                  visualDensity: VisualDensity.compact,
+                  label: Text(
+                      '${s.savedAt.day.toString().padLeft(2, '0')}.${s.savedAt.month.toString().padLeft(2, '0')} '
+                      '${s.savedAt.hour.toString().padLeft(2, '0')}:${s.savedAt.minute.toString().padLeft(2, '0')}',
+                      style: const TextStyle(fontSize: 11)),
+                ),
+              ]),
               const Divider(height: 24),
               if (html != null && html.trim().isNotEmpty)
                 HtmlWidget(html)
               else
-                SelectableText(plain ?? '(пустое письмо)'),
-              if (files.isNotEmpty) ...[
+                SelectableText(s.plain.isEmpty ? '(пустое письмо)' : s.plain),
+              if (s.attachments.isNotEmpty) ...[
                 const Divider(height: 32),
-                Text('Вложения (${files.length})', style: Theme.of(context).textTheme.titleMedium),
+                Text('Вложения (${s.attachments.length})', style: Theme.of(context).textTheme.titleMedium),
                 const SizedBox(height: 8),
-                ...files.map((f) => Card(
+                ...s.attachments.map((a) => Card(
                       child: ListTile(
-                        leading: Icon(_icon(f)),
-                        title: Text(f.fileName ?? 'вложение', overflow: TextOverflow.ellipsis),
-                        subtitle: Text(_size(f.size)),
-                        trailing: const Icon(Icons.download),
-                        onTap: _busy ? null : () => _openAttachment(msg, f),
+                        leading: Icon(a.exists ? Icons.offline_pin : Icons.cloud_download),
+                        title: Text(a.fileName, overflow: TextOverflow.ellipsis),
+                        subtitle: Text('${_size(a.size)}${a.exists ? " · на устройстве" : " · будет скачано"}'),
+                        trailing: const Icon(Icons.open_in_new),
+                        onTap: _busy ? null : () => _openAttachment(a),
                       ),
                     )),
               ],
             ]),
           ),
           if (_busy)
-            const Positioned.fill(
-              child: ColoredBox(color: Colors.black38, child: Center(child: CircularProgressIndicator())),
+            Positioned.fill(
+              child: ColoredBox(
+                color: cs.scrim.withOpacity(0.35),
+                child: const Center(child: CircularProgressIndicator()),
+              ),
             ),
         ]);
       },
@@ -313,9 +337,8 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
         Expanded(child: _themed(content)),
       ]);
     }
-
     return Scaffold(
-      appBar: AppBar(title: Text(subjectOf(m)), actions: _actions()),
+      appBar: AppBar(title: Text(subjectOf(widget.message)), actions: _actions()),
       body: _themed(content),
     );
   }

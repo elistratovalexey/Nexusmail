@@ -1,5 +1,7 @@
+import 'dart:io';
 import 'package:enough_mail/enough_mail.dart';
 import '../models/account.dart';
+import 'message_store.dart';
 
 class MailService {
   MailClient? _client;
@@ -241,7 +243,7 @@ Future<void> removeBulk(List<MimeMessage> messages, {String? folderPath}) async 
     await _client!.sendMessageBuilder(builder);
   }
 
-  Future<void> sendReply({required MimeMessage original, required String body, bool replyAll = false}) async {
+  Future<void> sendReply({required MimeMessage original, required String body, bool replyAll = false, String? quotedText}) async {
     if (!isConnected || _currentAccount == null) throw Exception('Not connected');
     final builder = MessageBuilder.prepareReplyToMessage(original, _from, replyAll: replyAll, quoteOriginalText: true);
     final quoted = builder.text ?? '';
@@ -266,6 +268,47 @@ Future<void> removeBulk(List<MimeMessage> messages, {String? folderPath}) async 
     final quoted = builder.text ?? '';
     builder.text = quoted.isEmpty ? body : '$body\n\n$quoted';
     await _client!.sendMessageBuilder(builder);
+  }
+
+
+  Future<StoredMessage> openMessage(MimeMessage message,
+      {String? folderPath, bool forceRefresh = false}) async {
+    final account = _currentAccount?.id ?? 'none';
+    final id = MessageStore.msgId(message);
+    if (!forceRefresh) {
+      final cached = await MessageStore.load(account, folderPath, id);
+      if (cached != null) return cached;
+    }
+    if (!isConnected) {
+      final cached = await MessageStore.load(account, folderPath, id);
+      if (cached != null) return cached;
+      throw Exception('Нет сети и нет сохранённой копии письма');
+    }
+    await _select(folderPath);
+    final full = await _client!.fetchMessageContents(message, markAsSeen: true);
+    return MessageStore.save(account, folderPath, full);
+  }
+
+  Future<String> ensureAttachmentFile(MimeMessage message, StoredAttachment a,
+      {String? folderPath}) async {
+    if (a.exists) return a.path;
+    final stored = await openMessage(message, folderPath: folderPath, forceRefresh: true);
+    for (final e in stored.attachments) {
+      if (e.fetchId == a.fetchId && e.exists) return e.path;
+    }
+    throw Exception('Файл вложения недоступен');
+  }
+
+  String cachedEml(StoredMessage s) {
+    final b = StringBuffer()
+      ..writeln('From: ${s.fromName} <${s.fromEmail}>')
+      ..writeln('Subject: ${s.subject}')
+      ..writeln('Date: ${s.date}')
+      ..writeln('MIME-Version: 1.0')
+      ..writeln('Content-Type: text/plain; charset=utf-8')
+      ..writeln()
+      ..writeln(s.plain);
+    return b.toString();
   }
 
   Future<void> disconnect() async {

@@ -9,7 +9,8 @@ class ComposeScreen extends ConsumerStatefulWidget {
   final MimeMessage? draft;
   final bool isForward;
   final String? folderPath;
-  const ComposeScreen({super.key, this.original, this.draft, this.isForward = false, this.folderPath});
+  final String? quotedText;
+  const ComposeScreen({super.key, this.original, this.draft, this.isForward = false, this.folderPath, this.quotedText});
   @override
   ConsumerState<ComposeScreen> createState() => _ComposeScreenState();
 }
@@ -93,10 +94,10 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
     setState(() => _sending = true);
     try {
       if (_isReply) {
-        await service.sendReply(original: widget.original!, body: _body.text, replyAll: _replyAll);
+        await service.sendReply(original: widget.original!, body: _body.text, replyAll: _replyAll, quotedText: widget.quotedText);
       } else if (widget.original != null && widget.isForward) {
         await service.sendForward(
-            original: widget.original!, to: _to.text, cc: _cc.text, bcc: _bcc.text, body: _body.text);
+            original: widget.original!, to: _to.text, cc: _cc.text, bcc: _bcc.text, body: _body.text, quotedText: widget.quotedText);
       } else {
         await service.sendEmail(
             to: _to.text, cc: _cc.text, bcc: _bcc.text, subject: _subject.text, body: _body.text);
