@@ -1,7 +1,7 @@
 name: nexusmail
 description: Cross-platform mail client for Windows and Android.
 publish_to: 'none'
-version: 1.0.1+1
+version: 1.0.2+2
 
 environment:
   sdk: '>=3.0.0 <4.0.0'
@@ -12,9 +12,11 @@ dependencies:
   enough_mail: ^2.1.0
   flutter_riverpod: ^2.4.0
   cupertino_icons: ^1.0.6
-  package_info_plus: ^8.0.0
-  flutter_widget_from_html_core: ^0.15.0
   shared_preferences: ^2.2.2
+  flutter_widget_from_html_core: ^0.15.0
+  package_info_plus: ^8.0.0
+  path_provider: ^2.1.2
+  share_plus: ^10.0.0
 
 dev_dependencies:
   flutter_test:
