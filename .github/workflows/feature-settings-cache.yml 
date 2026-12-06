@@ -1,0 +1,1227 @@
+name: Feature Settings Cache Polling
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  feat:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Write cached mail model
+        run: |
+          mkdir -p lib/models
+          cat > lib/models/cached_mail.dart << 'DART'
+          class CachedMail {
+            final int? uid;
+            final String subject;
+            final String fromName;
+            final String fromEmail;
+            final String date;
+            final bool seen;
+
+            const CachedMail({
+              required this.uid,
+              required this.subject,
+              required this.fromName,
+              required this.fromEmail,
+              required this.date,
+              required this.seen,
+            });
+
+            Map<String, dynamic> toJson() => {
+                  'uid': uid,
+                  'subject': subject,
+                  'fromName': fromName,
+                  'fromEmail': fromEmail,
+                  'date': date,
+                  'seen': seen,
+                };
+
+            factory CachedMail.fromJson(Map<String, dynamic> j) => CachedMail(
+                  uid: j['uid'] as int?,
+                  subject: (j['subject'] ?? '') as String,
+                  fromName: (j['fromName'] ?? '') as String,
+                  fromEmail: (j['fromEmail'] ?? '') as String,
+                  date: (j['date'] ?? '') as String,
+                  seen: (j['seen'] ?? false) as bool,
+                );
+          }
+          DART
+
+      - name: Write prefs service
+        run: |
+          mkdir -p lib/services
+          cat > lib/services/prefs_service.dart << 'DART'
+          import 'dart:convert';
+          import 'package:shared_preferences/shared_preferences.dart';
+          import '../models/cached_mail.dart';
+
+          class PrefsService {
+            static Future<Map<String, dynamic>> loadSettings() async {
+              final p = await SharedPreferences.getInstance();
+              final raw = p.getString('nexusmail_settings');
+              if (raw == null || raw.isEmpty) return {};
+              try {
+                return Map<String, dynamic>.from(jsonDecode(raw) as Map);
+              } catch (_) {
+                return {};
+              }
+            }
+
+            static Future<void> saveSettings(Map<String, dynamic> s) async {
+              final p = await SharedPreferences.getInstance();
+              await p.setString('nexusmail_settings', jsonEncode(s));
+            }
+
+            static String _key(String account, String folder) =>
+                'cache_${account}_${folder.isEmpty ? 'INBOX' : folder}';
+
+            static Future<List<CachedMail>> loadCache(String account, String folder) async {
+              final p = await SharedPreferences.getInstance();
+              final raw = p.getString(_key(account, folder));
+              if (raw == null || raw.isEmpty) return [];
+              try {
+                final l = jsonDecode(raw) as List;
+                return l.map((e) => CachedMail.fromJson(Map<String, dynamic>.from(e as Map))).toList();
+              } catch (_) {
+                return [];
+              }
+            }
+
+            static Future<void> saveCache(String account, String folder, List<CachedMail> items) async {
+              final p = await SharedPreferences.getInstance();
+              await p.setString(_key(account, folder), jsonEncode(items.map((e) => e.toJson()).toList()));
+            }
+          }
+          DART
+
+      - name: Write settings providers
+        run: |
+          mkdir -p lib/providers
+          cat > lib/providers/settings_providers.dart << 'DART'
+          import 'package:flutter/material.dart';
+          import 'package:flutter_riverpod/flutter_riverpod.dart';
+          import '../services/prefs_service.dart';
+
+          class AppSettings {
+            final ThemeMode themeMode;
+            final int pageSize;
+            final int pollSeconds;
+            final bool newestFirst;
+            final bool compact;
+
+            const AppSettings({
+              this.themeMode = ThemeMode.system,
+              this.pageSize = 30,
+              this.pollSeconds = 60,
+              this.newestFirst = true,
+              this.compact = false,
+            });
+
+            AppSettings copyWith({
+              ThemeMode? themeMode,
+              int? pageSize,
+              int? pollSeconds,
+              bool? newestFirst,
+              bool? compact,
+            }) =>
+                AppSettings(
+                  themeMode: themeMode ?? this.themeMode,
+                  pageSize: pageSize ?? this.pageSize,
+                  pollSeconds: pollSeconds ?? this.pollSeconds,
+                  newestFirst: newestFirst ?? this.newestFirst,
+                  compact: compact ?? this.compact,
+                );
+
+            Map<String, dynamic> toJson() => {
+                  'theme': themeMode.index,
+                  'pageSize': pageSize,
+                  'poll': pollSeconds,
+                  'newest': newestFirst,
+                  'compact': compact,
+                };
+
+            factory AppSettings.fromJson(Map<String, dynamic> j) {
+              final t = (j['theme'] as int?) ?? ThemeMode.system.index;
+              return AppSettings(
+                themeMode: ThemeMode.values[t.clamp(0, ThemeMode.values.length - 1)],
+                pageSize: (j['pageSize'] as int?) ?? 30,
+                pollSeconds: (j['poll'] as int?) ?? 60,
+                newestFirst: (j['newest'] as bool?) ?? true,
+                compact: (j['compact'] as bool?) ?? false,
+              );
+            }
+          }
+
+          class SettingsNotifier extends StateNotifier<AppSettings> {
+            SettingsNotifier([AppSettings? initial]) : super(initial ?? const AppSettings());
+
+            void update(AppSettings s) {
+              state = s;
+              PrefsService.saveSettings(s.toJson());
+            }
+          }
+
+          final settingsProvider = StateNotifierProvider<SettingsNotifier, AppSettings>((ref) => SettingsNotifier());
+          DART
+
+      - name: Write mail providers
+        run: |
+          cat > lib/providers/mail_providers.dart << 'DART'
+          import 'package:flutter_riverpod/flutter_riverpod.dart';
+          import 'package:enough_mail/enough_mail.dart';
+          import 'package:package_info_plus/package_info_plus.dart';
+          import '../services/mail_service.dart';
+          import '../services/storage_service.dart';
+          import '../services/prefs_service.dart';
+          import '../models/account.dart';
+          import '../models/cached_mail.dart';
+          import 'settings_providers.dart';
+
+          String msgKey(MimeMessage m) => '${m.uid ?? m.sequenceId ?? m.hashCode}';
+
+          MailAddress? senderOf(MimeMessage m) {
+            final list = m.from ?? m.envelope?.from;
+            return (list != null && list.isNotEmpty) ? list.first : null;
+          }
+
+          String subjectOf(MimeMessage m) => m.decodeSubject() ?? m.envelope?.subject ?? 'Без темы';
+
+          String dateTextOf(MimeMessage m) {
+            final d = m.decodeDate();
+            if (d != null) {
+              final s = d.toString();
+              return s.length >= 16 ? s.substring(0, 16) : s;
+            }
+            final raw = m.envelope?.date;
+            return raw == null ? '' : raw.toString();
+          }
+
+          final appVersionProvider = FutureProvider<String>((ref) async {
+            final info = await PackageInfo.fromPlatform();
+            return info.version;
+          });
+
+          final mailServiceProvider = Provider<MailService>((ref) => MailService());
+
+          final accountsProvider =
+              StateNotifierProvider<AccountsNotifier, List<NexusMailAccount>>((ref) => AccountsNotifier());
+
+          final currentAccountProvider = StateProvider<NexusMailAccount?>((ref) => null);
+          final selectedFolderPathProvider = StateProvider<String?>((ref) => null);
+          final searchQueryProvider = StateProvider<String>((ref) => '');
+          final selectedMessageProvider = StateProvider<MimeMessage?>((ref) => null);
+          final selectionModeProvider = StateProvider<bool>((ref) => false);
+          final selectedIdsProvider = StateProvider<Set<String>>((ref) => <String>{});
+          final bulkBusyProvider = StateProvider<bool>((ref) => false);
+
+          final foldersProvider = FutureProvider<List<Mailbox>>((ref) async {
+            final account = ref.watch(currentAccountProvider);
+            final service = ref.watch(mailServiceProvider);
+            if (account == null || !service.isConnected) return [];
+            return service.fetchFolders();
+          });
+
+          class MessagesState {
+            final List<MimeMessage> items;
+            final List<CachedMail> cached;
+            final int page;
+            final bool hasMore;
+            final bool loading;
+            final bool loadingMore;
+            final int newCount;
+            final String? error;
+
+            const MessagesState({
+              this.items = const [],
+              this.cached = const [],
+              this.page = 0,
+              this.hasMore = true,
+              this.loading = false,
+              this.loadingMore = false,
+              this.newCount = 0,
+              this.error,
+            });
+
+            MessagesState copyWith({
+              List<MimeMessage>? items,
+              List<CachedMail>? cached,
+              int? page,
+              bool? hasMore,
+              bool? loading,
+              bool? loadingMore,
+              int? newCount,
+              String? error,
+              bool clearError = false,
+            }) =>
+                MessagesState(
+                  items: items ?? this.items,
+                  cached: cached ?? this.cached,
+                  page: page ?? this.page,
+                  hasMore: hasMore ?? this.hasMore,
+                  loading: loading ?? this.loading,
+                  loadingMore: loadingMore ?? this.loadingMore,
+                  newCount: newCount ?? this.newCount,
+                  error: clearError ? null : (error ?? this.error),
+                );
+          }
+
+          class MessagesNotifier extends StateNotifier<MessagesState> {
+            final MailService _service;
+            final String? _folder;
+            final String _accountId;
+            final int _pageSize;
+
+            MessagesNotifier(this._service, this._folder, this._accountId, this._pageSize)
+                : super(const MessagesState());
+
+            void _persist(List<MimeMessage> list) {
+              final items = list
+                  .map((m) => CachedMail(
+                        uid: m.uid,
+                        subject: subjectOf(m),
+                        fromName: senderOf(m)?.personalName ?? '',
+                        fromEmail: senderOf(m)?.email ?? '',
+                        date: dateTextOf(m),
+                        seen: m.isSeen,
+                      ))
+                  .toList();
+              PrefsService.saveCache(_accountId, _folder ?? 'INBOX', items);
+            }
+
+            Future<void> loadInitial() async {
+              if (!mounted) return;
+              state = state.copyWith(loading: true, clearError: true, newCount: 0);
+              try {
+                final list = await _service.fetchPage(folderPath: _folder, page: 1, pageSize: _pageSize);
+                if (!mounted) return;
+                state = state.copyWith(
+                  items: list,
+                  cached: const [],
+                  page: 1,
+                  hasMore: list.length >= _pageSize,
+                  loading: false,
+                );
+                _persist(list);
+              } catch (e) {
+                final cached = await PrefsService.loadCache(_accountId, _folder ?? 'INBOX');
+                if (!mounted) return;
+                state = state.copyWith(loading: false, error: '$e', cached: cached, hasMore: false);
+              }
+            }
+
+            Future<void> loadMore() async {
+              if (!mounted) return;
+              if (state.loading || state.loadingMore || !state.hasMore || state.items.isEmpty) return;
+              state = state.copyWith(loadingMore: true);
+              try {
+                final next = state.page + 1;
+                final list = await _service.fetchPage(folderPath: _folder, page: next, pageSize: _pageSize);
+                if (!mounted) return;
+                final known = state.items.map((m) => m.uid ?? m.sequenceId).toSet();
+                final fresh = list.where((m) => !known.contains(m.uid ?? m.sequenceId)).toList();
+                final merged = [...state.items, ...fresh];
+                state = state.copyWith(items: merged, page: next, hasMore: list.length >= _pageSize, loadingMore: false);
+                _persist(merged);
+              } catch (e) {
+                if (!mounted) return;
+                state = state.copyWith(loadingMore: false, hasMore: false, error: '$e');
+              }
+            }
+
+            Future<void> checkForNew() async {
+              if (!mounted) return;
+              if (state.loading || state.loadingMore || state.items.isEmpty) return;
+              try {
+                final list = await _service.fetchPage(folderPath: _folder, page: 1, pageSize: _pageSize);
+                if (!mounted) return;
+                final known = state.items.map((m) => m.uid ?? m.sequenceId).toSet();
+                final fresh = list.where((m) => !known.contains(m.uid ?? m.sequenceId)).toList();
+                if (fresh.isEmpty) return;
+                final merged = [...fresh, ...state.items];
+                state = state.copyWith(items: merged, newCount: state.newCount + fresh.length);
+                _persist(merged);
+              } catch (_) {}
+            }
+
+            void clearNew() => state = state.copyWith(newCount: 0);
+
+            void removeItems(Set<String> keys) {
+              final items = state.items.where((e) => !keys.contains(msgKey(e))).toList();
+              state = state.copyWith(items: items);
+              _persist(items);
+            }
+
+            void markSeenBulk(Set<String> keys, bool seen) {
+              for (final m in state.items) {
+                if (keys.contains(msgKey(m))) m.isSeen = seen;
+              }
+              state = state.copyWith(items: [...state.items]);
+              _persist(state.items);
+            }
+
+            Future<void> refresh() => loadInitial();
+          }
+
+          final messagesProvider = StateNotifierProvider<MessagesNotifier, MessagesState>((ref) {
+            final service = ref.watch(mailServiceProvider);
+            final account = ref.watch(currentAccountProvider);
+            final folder = ref.watch(selectedFolderPathProvider);
+            final size = ref.watch(settingsProvider.select((s) => s.pageSize));
+            final notifier = MessagesNotifier(service, folder, account?.id ?? 'none', size);
+            if (account != null && service.isConnected) {
+              Future.microtask(notifier.loadInitial);
+            }
+            return notifier;
+          });
+
+          final visibleMessagesProvider = Provider<List<MimeMessage>>((ref) {
+            final state = ref.watch(messagesProvider);
+            final newest = ref.watch(settingsProvider.select((s) => s.newestFirst));
+            final q = ref.watch(searchQueryProvider).trim().toLowerCase();
+            var list = state.items;
+            if (q.isNotEmpty) {
+              list = list.where((m) {
+                final s = subjectOf(m).toLowerCase();
+                final sender = senderOf(m);
+                final email = (sender?.email ?? '').toLowerCase();
+                final name = (sender?.personalName ?? '').toLowerCase();
+                return s.contains(q) || email.contains(q) || name.contains(q);
+              }).toList();
+            }
+            return newest ? list : list.reversed.toList();
+          });
+
+          final unreadCountProvider = Provider<int>((ref) {
+            return ref.watch(messagesProvider).items.where((m) => !m.isSeen).length;
+          });
+
+          class AccountsNotifier extends StateNotifier<List<NexusMailAccount>> {
+            AccountsNotifier([List<NexusMailAccount>? initial]) : super(initial ?? []);
+
+            void addAccount(NexusMailAccount a) {
+              state = [...state, a];
+              StorageService.saveAccounts(state);
+            }
+
+            void removeAccount(String id) {
+              state = state.where((e) => e.id != id).toList();
+              StorageService.saveAccounts(state);
+            }
+          }
+          DART
+
+      - name: Write settings screen
+        run: |
+          mkdir -p lib/ui/screens
+          cat > lib/ui/screens/settings_screen.dart << 'DART'
+          import 'package:flutter/material.dart';
+          import 'package:flutter_riverpod/flutter_riverpod.dart';
+          import '../../providers/mail_providers.dart';
+          import '../../providers/settings_providers.dart';
+
+          class SettingsScreen extends ConsumerWidget {
+            const SettingsScreen({super.key});
+
+            @override
+            Widget build(BuildContext context, WidgetRef ref) {
+              final s = ref.watch(settingsProvider);
+              final n = ref.read(settingsProvider.notifier);
+              final version = ref.watch(appVersionProvider).asData?.value ?? '';
+              final cs = Theme.of(context).colorScheme;
+
+              return Scaffold(
+                appBar: AppBar(title: const Text('Настройки')),
+                body: ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(20),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(20),
+                        gradient: const LinearGradient(
+                          colors: [Color(0xFF2F6BFF), Color(0xFF00C2D1)],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                      ),
+                      child: Row(children: [
+                        const Icon(Icons.tune, color: Colors.white, size: 32),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            const Text('Параметры клиента',
+                                style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+                            Text('NexusMail v$version', style: const TextStyle(color: Colors.white70, fontSize: 13)),
+                          ]),
+                        ),
+                      ]),
+                    ),
+                    const SizedBox(height: 20),
+                    Card(
+                      child: Column(children: [
+                        ListTile(
+                          leading: const Icon(Icons.brightness_6),
+                          title: const Text('Тема оформления'),
+                          trailing: DropdownButton<ThemeMode>(
+                            value: s.themeMode,
+                            underline: const SizedBox.shrink(),
+                            items: const [
+                              DropdownMenuItem(value: ThemeMode.system, child: Text('Системная')),
+                              DropdownMenuItem(value: ThemeMode.light, child: Text('Светлая')),
+                              DropdownMenuItem(value: ThemeMode.dark, child: Text('Тёмная')),
+                            ],
+                            onChanged: (v) => v == null ? null : n.update(s.copyWith(themeMode: v)),
+                          ),
+                        ),
+                        const Divider(height: 1),
+                        ListTile(
+                          leading: const Icon(Icons.format_list_numbered),
+                          title: const Text('Писем на страницу'),
+                          subtitle: const Text('Применится при следующей загрузке папки'),
+                          trailing: DropdownButton<int>(
+                            value: s.pageSize,
+                            underline: const SizedBox.shrink(),
+                            items: const [20, 30, 50, 100]
+                                .map((e) => DropdownMenuItem(value: e, child: Text('$e')))
+                                .toList(),
+                            onChanged: (v) => v == null ? null : n.update(s.copyWith(pageSize: v)),
+                          ),
+                        ),
+                        const Divider(height: 1),
+                        ListTile(
+                          leading: const Icon(Icons.autorenew),
+                          title: const Text('Проверка новых писем'),
+                          trailing: DropdownButton<int>(
+                            value: s.pollSeconds,
+                            underline: const SizedBox.shrink(),
+                            items: const [
+                              DropdownMenuItem(value: 0, child: Text('Выкл')),
+                              DropdownMenuItem(value: 30, child: Text('30 сек')),
+                              DropdownMenuItem(value: 60, child: Text('1 мин')),
+                              DropdownMenuItem(value: 300, child: Text('5 мин')),
+                            ],
+                            onChanged: (v) => v == null ? null : n.update(s.copyWith(pollSeconds: v)),
+                          ),
+                        ),
+                      ]),
+                    ),
+                    const SizedBox(height: 16),
+                    Card(
+                      child: Column(children: [
+                        SwitchListTile(
+                          secondary: const Icon(Icons.swap_vert),
+                          title: const Text('Сначала новые'),
+                          subtitle: const Text('Порядок загруженных писем'),
+                          value: s.newestFirst,
+                          onChanged: (v) => n.update(s.copyWith(newestFirst: v)),
+                        ),
+                        const Divider(height: 1),
+                        SwitchListTile(
+                          secondary: const Icon(Icons.density_small),
+                          title: const Text('Компактный список'),
+                          subtitle: const Text('Больше писем на экране'),
+                          value: s.compact,
+                          onChanged: (v) => n.update(s.copyWith(compact: v)),
+                        ),
+                      ]),
+                    ),
+                    const SizedBox(height: 16),
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: cs.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: const Text(
+                        'Список писем кэшируется на устройстве: при отсутствии сети показывается сохранённая копия. '
+                        'Тела писем и вложения загружаются только при открытии письма.',
+                        style: TextStyle(fontSize: 13),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }
+          }
+          DART
+
+      - name: Write main
+        run: |
+          cat > lib/main.dart << 'DART'
+          import 'package:flutter/material.dart';
+          import 'package:flutter_riverpod/flutter_riverpod.dart';
+          import 'models/account.dart';
+          import 'providers/mail_providers.dart';
+          import 'providers/settings_providers.dart';
+          import 'services/mail_service.dart';
+          import 'services/storage_service.dart';
+          import 'services/prefs_service.dart';
+          import 'ui/mail_list_view.dart';
+
+          Future<void> main() async {
+            WidgetsFlutterBinding.ensureInitialized();
+            final accounts = await StorageService.loadAccounts();
+            final settings = AppSettings.fromJson(await PrefsService.loadSettings());
+            final service = MailService();
+            NexusMailAccount? current;
+            if (accounts.isNotEmpty) {
+              try {
+                await service.connect(accounts.first);
+                current = accounts.first;
+              } catch (_) {
+                current = null;
+              }
+            }
+            runApp(ProviderScope(
+              overrides: [
+                mailServiceProvider.overrideWithValue(service),
+                accountsProvider.overrideWith((ref) => AccountsNotifier(accounts)),
+                currentAccountProvider.overrideWith((ref) => current),
+                settingsProvider.overrideWith((ref) => SettingsNotifier(settings)),
+              ],
+              child: const NexusMailApp(),
+            ));
+          }
+
+          class NexusMailApp extends ConsumerWidget {
+            const NexusMailApp({super.key});
+
+            @override
+            Widget build(BuildContext context, WidgetRef ref) {
+              final mode = ref.watch(settingsProvider.select((s) => s.themeMode));
+              const seed = Color(0xFF2F6BFF);
+              return MaterialApp(
+                title: 'NexusMail',
+                debugShowCheckedModeBanner: false,
+                theme: ThemeData(
+                  colorScheme: ColorScheme.fromSeed(seedColor: seed),
+                  useMaterial3: true,
+                  cardTheme: CardThemeData(
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  ),
+                ),
+                darkTheme: ThemeData(
+                  colorScheme: ColorScheme.fromSeed(seedColor: seed, brightness: Brightness.dark),
+                  useMaterial3: true,
+                  cardTheme: CardThemeData(
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  ),
+                ),
+                themeMode: mode,
+                home: const AdaptiveMailList(),
+              );
+            }
+          }
+          DART
+
+      - name: Write mail list view
+        run: |
+          mkdir -p lib/ui
+          cat > lib/ui/mail_list_view.dart << 'DART'
+          import 'dart:async';
+          import 'package:flutter/material.dart';
+          import 'package:flutter_riverpod/flutter_riverpod.dart';
+          import 'package:enough_mail/enough_mail.dart';
+          import '../models/account.dart';
+          import '../providers/mail_providers.dart';
+          import '../providers/settings_providers.dart';
+          import 'screens/add_account_screen.dart';
+          import 'screens/compose_screen.dart';
+          import 'screens/message_view_screen.dart';
+          import 'screens/settings_screen.dart';
+
+          String folderLabel(String path) {
+            var p = path;
+            if (p.toUpperCase().startsWith('INBOX/')) p = p.substring(6);
+            final l = p.toLowerCase();
+            if (l == 'inbox') return 'Входящие';
+            if (l.contains('sent') || l.contains('отправ')) return 'Отправленные';
+            if (l.contains('draft') || l.contains('чернов')) return 'Черновики';
+            if (l.contains('trash') || l.contains('deleted') || l.contains('корзин')) return 'Корзина';
+            if (l.contains('junk') || l.contains('spam') || l.contains('спам')) return 'Спам';
+            if (l == 'notes') return 'Заметки';
+            if (l == 'social') return 'Соцсети';
+            if (l == 'newsletters') return 'Рассылки';
+            if (l == 'news') return 'Новости';
+            if (l == 'receipts') return 'Чеки';
+            return p;
+          }
+
+          IconData folderIcon(String path) {
+            final l = path.toLowerCase();
+            if (l == 'inbox') return Icons.inbox;
+            if (l.contains('sent')) return Icons.send;
+            if (l.contains('draft')) return Icons.drafts;
+            if (l.contains('trash') || l.contains('deleted')) return Icons.delete;
+            if (l.contains('junk') || l.contains('spam')) return Icons.report;
+            if (l.contains('social')) return Icons.people;
+            if (l.contains('news')) return Icons.newspaper;
+            if (l.contains('receipt')) return Icons.receipt_long;
+            return Icons.folder;
+          }
+
+          void _toast(BuildContext context, String text) {
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+          }
+
+          void _exitSelection(WidgetRef ref) {
+            ref.read(selectionModeProvider.notifier).state = false;
+            ref.read(selectedIdsProvider.notifier).state = <String>{};
+          }
+
+          class AdaptiveMailList extends ConsumerWidget {
+            const AdaptiveMailList({super.key});
+
+            @override
+            Widget build(BuildContext context, WidgetRef ref) {
+              final accounts = ref.watch(accountsProvider);
+              final version = ref.watch(appVersionProvider).asData?.value ?? '';
+              final isWide = MediaQuery.of(context).size.width > 800;
+
+              if (accounts.isEmpty) {
+                return Scaffold(
+                  appBar: AppBar(title: Text('NexusMail v$version'), centerTitle: true),
+                  body: Center(
+                    child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                      Container(
+                        padding: const EdgeInsets.all(24),
+                        decoration: const BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: LinearGradient(colors: [Color(0xFF2F6BFF), Color(0xFF00C2D1)]),
+                        ),
+                        child: const Icon(Icons.mail_outline, size: 56, color: Colors.white),
+                      ),
+                      const SizedBox(height: 20),
+                      const Text('Подключите первый почтовый ящик', style: TextStyle(fontSize: 18)),
+                      const SizedBox(height: 24),
+                      FilledButton.icon(
+                        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AddAccountScreen())),
+                        icon: const Icon(Icons.add),
+                        label: const Text('Добавить аккаунт'),
+                      ),
+                    ]),
+                  ),
+                );
+              }
+
+              final path = ref.watch(selectedFolderPathProvider);
+              final title = path == null ? 'Входящие' : folderLabel(path);
+              final opened = ref.watch(selectedMessageProvider);
+
+              final compose = FloatingActionButton.extended(
+                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ComposeScreen())),
+                icon: const Icon(Icons.edit),
+                label: const Text('Написать'),
+              );
+
+              if (isWide) {
+                return Scaffold(
+                  appBar: AppBar(
+                    title: Text('NexusMail v$version'),
+                    actions: [
+                      IconButton(
+                        tooltip: 'Обновить',
+                        icon: const Icon(Icons.refresh),
+                        onPressed: () => ref.read(messagesProvider.notifier).refresh(),
+                      ),
+                      IconButton(
+                        tooltip: 'Настройки',
+                        icon: const Icon(Icons.settings),
+                        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen())),
+                      ),
+                    ],
+                  ),
+                  body: Row(children: [
+                    const SizedBox(width: 280, child: _Sidebar()),
+                    const _MessagesPane(width: 400),
+                    Expanded(
+                      child: opened == null
+                          ? const Center(child: Text('Выберите письмо для просмотра', style: TextStyle(color: Colors.grey)))
+                          : MessageViewScreen(
+                              key: ValueKey(msgKey(opened)),
+                              message: opened,
+                              folderPath: path,
+                              embedded: true,
+                            ),
+                    ),
+                  ]),
+                  floatingActionButton: compose,
+                );
+              }
+
+              return Scaffold(
+                appBar: AppBar(
+                  title: Text(title),
+                  actions: [
+                    IconButton(
+                      tooltip: 'Настройки',
+                      icon: const Icon(Icons.settings),
+                      onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen())),
+                    ),
+                    Center(
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: 12),
+                        child: Text('v$version', style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                      ),
+                    ),
+                  ],
+                ),
+                drawer: const Drawer(child: _Sidebar()),
+                body: const _MessagesPane(width: double.infinity),
+                floatingActionButton: compose,
+              );
+            }
+          }
+
+          class _Sidebar extends ConsumerWidget {
+            const _Sidebar();
+
+            Future<void> _switch(BuildContext context, WidgetRef ref, NexusMailAccount a) async {
+              final service = ref.read(mailServiceProvider);
+              try {
+                await service.disconnect();
+                await service.connect(a);
+                ref.read(currentAccountProvider.notifier).state = a;
+                ref.read(selectedFolderPathProvider.notifier).state = null;
+                ref.read(selectedMessageProvider.notifier).state = null;
+                _exitSelection(ref);
+                ref.invalidate(foldersProvider);
+              } catch (e) {
+                if (context.mounted) _toast(context, 'Ошибка: $e');
+              }
+            }
+
+            @override
+            Widget build(BuildContext context, WidgetRef ref) {
+              final accounts = ref.watch(accountsProvider);
+              final current = ref.watch(currentAccountProvider);
+              final foldersAsync = ref.watch(foldersProvider);
+              final selected = ref.watch(selectedFolderPathProvider);
+              final isWide = MediaQuery.of(context).size.width > 800;
+
+              void openFolder(String p) {
+                ref.read(selectedFolderPathProvider.notifier).state = p;
+                ref.read(selectedMessageProvider.notifier).state = null;
+                _exitSelection(ref);
+                if (!isWide) Navigator.pop(context);
+              }
+
+              return SafeArea(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.fromLTRB(16, 22, 16, 22),
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [Color(0xFF2F6BFF), Color(0xFF00C2D1)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                    ),
+                    child: Row(children: const [
+                      Icon(Icons.mail, color: Colors.white),
+                      SizedBox(width: 10),
+                      Text('NexusMail', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
+                    ]),
+                  ),
+                  const SizedBox(height: 12),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: DropdownButtonFormField<String>(
+                      value: accounts.any((a) => a.id == current?.id) ? current?.id : null,
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'Аккаунт', border: OutlineInputBorder()),
+                      items: accounts
+                          .map((a) => DropdownMenuItem<String>(value: a.id, child: Text(a.email, overflow: TextOverflow.ellipsis)))
+                          .toList(),
+                      onChanged: (id) async {
+                        if (id == null) return;
+                        final a = accounts.firstWhere((e) => e.id == id);
+                        await _switch(context, ref, a);
+                      },
+                    ),
+                  ),
+                  Row(children: [
+                    TextButton.icon(
+                      onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AddAccountScreen())),
+                      icon: const Icon(Icons.add),
+                      label: const Text('Добавить'),
+                    ),
+                    IconButton(
+                      tooltip: 'Удалить текущий аккаунт',
+                      icon: const Icon(Icons.delete_outline),
+                      onPressed: current == null
+                          ? null
+                          : () async {
+                              ref.read(accountsProvider.notifier).removeAccount(current.id);
+                              await ref.read(mailServiceProvider).disconnect();
+                              ref.read(currentAccountProvider.notifier).state = null;
+                              ref.read(selectedMessageProvider.notifier).state = null;
+                              _exitSelection(ref);
+                              ref.invalidate(foldersProvider);
+                            },
+                    ),
+                  ]),
+                  const Divider(),
+                  Expanded(
+                    child: foldersAsync.when(
+                      loading: () => const Center(child: CircularProgressIndicator()),
+                      error: (e, s) => Center(child: Text('Ошибка: $e')),
+                      data: (folders) {
+                        if (folders.isEmpty) return const Center(child: Text('Папки не загружены'));
+                        return ListView(
+                          children: folders.map((f) {
+                            final p = f.path;
+                            final active = (selected == p) || (selected == null && p.toUpperCase() == 'INBOX');
+                            return ListTile(
+                              leading: Icon(folderIcon(p)),
+                              title: Text(folderLabel(p), overflow: TextOverflow.ellipsis),
+                              selected: active,
+                              selectedTileColor: Theme.of(context).colorScheme.primaryContainer,
+                              onTap: () => openFolder(p),
+                            );
+                          }).toList(),
+                        );
+                      },
+                    ),
+                  ),
+                ]),
+              );
+            }
+          }
+
+          class _MessagesPane extends ConsumerStatefulWidget {
+            final double width;
+            const _MessagesPane({required this.width});
+            @override
+            ConsumerState<_MessagesPane> createState() => _MessagesPaneState();
+          }
+
+          class _MessagesPaneState extends ConsumerState<_MessagesPane> {
+            Timer? _timer;
+
+            @override
+            void initState() {
+              super.initState();
+              Future.microtask(_syncTimer);
+            }
+
+            void _syncTimer() {
+              if (!mounted) return;
+              final sec = ref.read(settingsProvider).pollSeconds;
+              _timer?.cancel();
+              if (sec > 0) {
+                _timer = Timer.periodic(Duration(seconds: sec), (_) {
+                  ref.read(messagesProvider.notifier).checkForNew();
+                });
+              }
+            }
+
+            @override
+            void dispose() {
+              _timer?.cancel();
+              super.dispose();
+            }
+
+            void _toggle(MimeMessage m) {
+              final ids = {...ref.read(selectedIdsProvider)};
+              final k = msgKey(m);
+              if (ids.contains(k)) {
+                ids.remove(k);
+              } else {
+                ids.add(k);
+              }
+              ref.read(selectedIdsProvider.notifier).state = ids;
+              ref.read(selectionModeProvider.notifier).state = ids.isNotEmpty;
+            }
+
+            List<MimeMessage> _selected() {
+              final ids = ref.read(selectedIdsProvider);
+              return ref.read(messagesProvider).items.where((m) => ids.contains(msgKey(m))).toList();
+            }
+
+            Future<void> _bulkSeen(bool seen) async {
+              final msgs = _selected();
+              if (msgs.isEmpty) return;
+              final ids = ref.read(selectedIdsProvider);
+              ref.read(bulkBusyProvider.notifier).state = true;
+              try {
+                await ref.read(mailServiceProvider).setSeenBulk(msgs, seen, folderPath: ref.read(selectedFolderPathProvider));
+                ref.read(messagesProvider.notifier).markSeenBulk(ids, seen);
+                _exitSelection(ref);
+              } catch (e) {
+                if (mounted) _toast(context, 'Ошибка: $e');
+              } finally {
+                ref.read(bulkBusyProvider.notifier).state = false;
+              }
+            }
+
+            Future<void> _bulkDelete() async {
+              final msgs = _selected();
+              if (msgs.isEmpty) return;
+              final ids = ref.read(selectedIdsProvider);
+              ref.read(bulkBusyProvider.notifier).state = true;
+              try {
+                await ref.read(mailServiceProvider).removeBulk(msgs, folderPath: ref.read(selectedFolderPathProvider));
+                ref.read(messagesProvider.notifier).removeItems(ids);
+                ref.read(selectedMessageProvider.notifier).state = null;
+                _exitSelection(ref);
+                if (mounted) _toast(context, 'Удалено: ${msgs.length}');
+              } catch (e) {
+                if (mounted) _toast(context, 'Ошибка: $e');
+              } finally {
+                ref.read(bulkBusyProvider.notifier).state = false;
+              }
+            }
+
+            Future<void> _bulkMove() async {
+              final msgs = _selected();
+              if (msgs.isEmpty) return;
+              final folder = ref.read(selectedFolderPathProvider);
+              final folders = ref.read(foldersProvider).asData?.value ?? <Mailbox>[];
+              final target = await showDialog<Mailbox>(
+                context: context,
+                builder: (dctx) => SimpleDialog(
+                  title: const Text('Переместить в папку'),
+                  children: folders
+                      .where((f) => f.path != folder)
+                      .map((f) => SimpleDialogOption(
+                            onPressed: () => Navigator.pop(dctx, f),
+                            child: Text(folderLabel(f.path)),
+                          ))
+                      .toList(),
+                ),
+              );
+              if (target == null) return;
+              final ids = ref.read(selectedIdsProvider);
+              ref.read(bulkBusyProvider.notifier).state = true;
+              try {
+                await ref.read(mailServiceProvider).moveBulk(msgs, target, folderPath: folder);
+                ref.read(messagesProvider.notifier).removeItems(ids);
+                ref.read(selectedMessageProvider.notifier).state = null;
+                _exitSelection(ref);
+                if (mounted) _toast(context, 'Перемещено: ${msgs.length}');
+              } catch (e) {
+                if (mounted) _toast(context, 'Ошибка: $e');
+              } finally {
+                ref.read(bulkBusyProvider.notifier).state = false;
+              }
+            }
+
+            @override
+            Widget build(BuildContext context) {
+              ref.listen(settingsProvider.select((s) => s.pollSeconds), (_, __) => _syncTimer());
+
+              final state = ref.watch(messagesProvider);
+              final visible = ref.watch(visibleMessagesProvider);
+              final unread = ref.watch(unreadCountProvider);
+              final folder = ref.watch(selectedFolderPathProvider);
+              final notifier = ref.read(messagesProvider.notifier);
+              final selectionMode = ref.watch(selectionModeProvider);
+              final ids = ref.watch(selectedIdsProvider);
+              final busy = ref.watch(bulkBusyProvider);
+              final compact = ref.watch(settingsProvider.select((s) => s.compact));
+              final isWide = MediaQuery.of(context).size.width > 800;
+              final opened = ref.watch(selectedMessageProvider);
+              final cs = Theme.of(context).colorScheme;
+
+              Widget content;
+              if (state.loading && state.items.isEmpty && state.cached.isEmpty) {
+                content = const Center(child: CircularProgressIndicator());
+              } else if (state.items.isNotEmpty) {
+                content = NotificationListener<ScrollNotification>(
+                  onNotification: (n) {
+                    if (n.metrics.pixels >= n.metrics.maxScrollExtent - 300) notifier.loadMore();
+                    return false;
+                  },
+                  child: RefreshIndicator(
+                    onRefresh: notifier.refresh,
+                    child: ListView.builder(
+                      itemCount: visible.length + (state.hasMore ? 1 : 0),
+                      itemBuilder: (context, i) {
+                        if (i >= visible.length) {
+                          return Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: state.loadingMore
+                                ? const Center(child: CircularProgressIndicator())
+                                : Center(
+                                    child: TextButton.icon(
+                                      onPressed: notifier.loadMore,
+                                      icon: const Icon(Icons.expand_more),
+                                      label: const Text('Загрузить ещё'),
+                                    ),
+                                  ),
+                          );
+                        }
+                        final msg = visible[i];
+                        final from = senderOf(msg);
+                        final label = from?.personalName ?? from?.email ?? '?';
+                        final k = msgKey(msg);
+                        final checked = ids.contains(k);
+                        return ListTile(
+                          dense: compact,
+                          visualDensity: compact ? VisualDensity.compact : VisualDensity.standard,
+                          selected: selectionMode ? checked : (opened != null && msgKey(opened) == k),
+                          selectedTileColor: cs.primaryContainer,
+                          leading: selectionMode
+                              ? Checkbox(value: checked, onChanged: (_) => _toggle(msg))
+                              : CircleAvatar(
+                                  radius: compact ? 14 : 20,
+                                  backgroundColor: msg.isSeen ? cs.surfaceContainerHighest : cs.primary,
+                                  child: Text(
+                                    label.isNotEmpty ? label[0].toUpperCase() : '?',
+                                    style: TextStyle(
+                                      color: msg.isSeen ? cs.onSurface : cs.onPrimary,
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: compact ? 12 : 15,
+                                    ),
+                                  ),
+                                ),
+                          title: Text(subjectOf(msg),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontWeight: msg.isSeen ? FontWeight.normal : FontWeight.bold,
+                                fontSize: compact ? 13 : 15,
+                              )),
+                          subtitle: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
+                          trailing: Text(dateTextOf(msg), style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                          onTap: () {
+                            if (selectionMode) {
+                              _toggle(msg);
+                              return;
+                            }
+                            if (isWide) {
+                              ref.read(selectedMessageProvider.notifier).state = msg;
+                            } else {
+                              Navigator.push(context,
+                                  MaterialPageRoute(builder: (_) => MessageViewScreen(message: msg, folderPath: folder)));
+                            }
+                          },
+                          onLongPress: () => _toggle(msg),
+                        );
+                      },
+                    ),
+                  ),
+                );
+              } else if (state.cached.isNotEmpty) {
+                content = ListView.builder(
+                  itemCount: state.cached.length,
+                  itemBuilder: (context, i) {
+                    final c = state.cached[i];
+                    final label = c.fromName.isNotEmpty ? c.fromName : c.fromEmail;
+                    return ListTile(
+                      dense: compact,
+                      leading: CircleAvatar(radius: compact ? 14 : 20, child: Text(label.isNotEmpty ? label[0].toUpperCase() : '?')),
+                      title: Text(c.subject, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14)),
+                      subtitle: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
+                      trailing: Text(c.date, style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                      onTap: () => _toast(context, 'Нет соединения — доступна только сохранённая копия списка'),
+                    );
+                  },
+                );
+              } else if (state.error != null) {
+                content = Center(
+                  child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                    Text('Ошибка: ${state.error}', textAlign: TextAlign.center),
+                    const SizedBox(height: 12),
+                    FilledButton(onPressed: notifier.refresh, child: const Text('Повторить')),
+                  ]),
+                );
+              } else {
+                content = const Center(child: Text('Ничего не найдено'));
+              }
+
+              return SizedBox(
+                width: widget.width,
+                child: Column(children: [
+                  if (selectionMode)
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(children: [
+                        IconButton(tooltip: 'Отменить выбор', icon: const Icon(Icons.close), onPressed: () => _exitSelection(ref)),
+                        Text('Выбрано: ${ids.length}'),
+                        if (busy)
+                          const Padding(
+                            padding: EdgeInsets.all(12),
+                            child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+                          )
+                        else ...[
+                          IconButton(tooltip: 'Прочитано', icon: const Icon(Icons.mark_email_read), onPressed: ids.isEmpty ? null : () => _bulkSeen(true)),
+                          IconButton(tooltip: 'Непрочитано', icon: const Icon(Icons.mark_email_unread), onPressed: ids.isEmpty ? null : () => _bulkSeen(false)),
+                          IconButton(tooltip: 'Переместить', icon: const Icon(Icons.drive_file_move), onPressed: ids.isEmpty ? null : _bulkMove),
+                          IconButton(tooltip: 'Удалить', icon: const Icon(Icons.delete), onPressed: ids.isEmpty ? null : _bulkDelete),
+                        ],
+                      ]),
+                    )
+                  else ...[
+                    Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: TextField(
+                        decoration: InputDecoration(
+                          hintText: 'Поиск по загруженным...',
+                          prefixIcon: const Icon(Icons.search),
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                          filled: true,
+                        ),
+                        onChanged: (v) => ref.read(searchQueryProvider.notifier).state = v,
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: Row(children: [
+                        Text('Загружено: ${state.items.length}', style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                        const SizedBox(width: 8),
+                        if (unread > 0)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(color: cs.primary, borderRadius: BorderRadius.circular(20)),
+                            child: Text('непрочитанных $unread', style: TextStyle(fontSize: 11, color: cs.onPrimary)),
+                          ),
+                      ]),
+                    ),
+                    const SizedBox(height: 4),
+                  ],
+                  if (state.newCount > 0)
+                    Material(
+                      color: cs.tertiaryContainer,
+                      child: ListTile(
+                        dense: true,
+                        leading: const Icon(Icons.fiber_new),
+                        title: Text('Новых писем: ${state.newCount}'),
+                        trailing: IconButton(icon: const Icon(Icons.close), onPressed: notifier.clearNew),
+                      ),
+                    ),
+                  if (state.cached.isNotEmpty)
+                    Material(
+                      color: cs.errorContainer,
+                      child: ListTile(
+                        dense: true,
+                        leading: const Icon(Icons.cloud_off),
+                        title: const Text('Офлайн — сохранённая копия списка'),
+                        trailing: IconButton(icon: const Icon(Icons.refresh), onPressed: notifier.refresh),
+                      ),
+                    ),
+                  Expanded(child: content),
+                ]),
+              );
+            }
+          }
+          DART
+
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "feat: настройки, автопроверка новых писем, офлайн-кэш, непрочитанные" || echo "nothing"
+          git pull --rebase origin main
+          git push origin main
