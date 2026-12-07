@@ -11,6 +11,11 @@ if (keystorePropertiesFile.exists()) {
 }
 
 android {
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+
     namespace "com.nexusmail.nexusmail"
     compileSdk flutter.compileSdkVersion
     ndkVersion flutter.ndkVersion
