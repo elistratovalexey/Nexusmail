@@ -10,6 +10,7 @@ import 'accounts_screen.dart';
 import 'contacts_screen.dart';
 import 'rules_screen.dart';
 import 'outbox_screen.dart';
+import 'backup_screen.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -257,6 +258,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               subtitle: const Text('Письма, написанные без сети, уходят при подключении'),
               trailing: FilledButton.tonal(
                 onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const OutboxScreen())),
+                child: const Text('Открыть'),
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.backup_outlined),
+              title: const Text('Резервная копия'),
+              subtitle: const Text('Аккаунты, контакты, правила и настройки одним файлом или в облако'),
+              trailing: FilledButton.tonal(
+                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BackupScreen())),
                 child: const Text('Открыть'),
               ),
             ),

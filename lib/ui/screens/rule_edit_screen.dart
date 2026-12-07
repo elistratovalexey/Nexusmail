@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/mail_rule.dart';
 import '../../providers/mail_providers.dart';
 import '../../providers/rules_providers.dart';
+import '../../services/rules_sync.dart';
 
 class RuleEditScreen extends ConsumerStatefulWidget {
   final MailRule? rule;
@@ -50,6 +51,7 @@ class _RuleEditScreenState extends ConsumerState<RuleEditScreen> {
       targetFolder: _folder.text.trim(),
     );
     await ref.read(rulesProvider.notifier).upsert(r);
+    await autoSyncRules(ref);
     if (mounted) Navigator.pop(context);
   }
 

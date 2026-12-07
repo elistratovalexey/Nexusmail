@@ -4,6 +4,8 @@ import '../../models/mail_rule.dart';
 import '../../providers/mail_providers.dart';
 import '../../providers/rules_providers.dart';
 import '../../services/rules_engine.dart';
+import '../../services/rules_sync.dart';
+import '../../services/cloud_service.dart';
 import 'rule_edit_screen.dart';
 
 class RulesScreen extends ConsumerStatefulWidget {
@@ -17,6 +19,24 @@ class _RulesScreenState extends ConsumerState<RulesScreen> {
 
   void _toast(String t) {
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
+  }
+
+  Future<void> _cloudUp() async {
+    setState(() => _busy = true);
+    try {
+      await CloudService.putJson(cloudFromSettings(ref), rulesCloudFile, encodeRules(ref.read(rulesProvider)));
+      _toast('Правила выгружены в облако');
+    } catch (e) { _toast('Ошибка: $e'); }
+    finally { if (mounted) setState(() => _busy = false); }
+  }
+
+  Future<void> _cloudDown() async {
+    setState(() => _busy = true);
+    try {
+      final n = await downloadRules(ref);
+      _toast(n == 0 ? 'В облаке правил нет' : 'Загружено правил: $n');
+    } catch (e) { _toast('Ошибка: $e'); }
+    finally { if (mounted) setState(() => _busy = false); }
   }
 
   Future<void> _applyNow() async {
@@ -46,6 +66,7 @@ class _RulesScreenState extends ConsumerState<RulesScreen> {
     );
     if (ok != true) return;
     await ref.read(rulesProvider.notifier).remove(r.id);
+    await autoSyncRules(ref);
   }
 
   @override
@@ -57,6 +78,16 @@ class _RulesScreenState extends ConsumerState<RulesScreen> {
       appBar: AppBar(
         title: Text('Правила · ${rules.length}'),
         actions: [
+          IconButton(
+            tooltip: 'Выгрузить правила',
+            icon: const Icon(Icons.cloud_upload_outlined),
+            onPressed: _busy ? null : _cloudUp,
+          ),
+          IconButton(
+            tooltip: 'Загрузить правила',
+            icon: const Icon(Icons.cloud_download_outlined),
+            onPressed: _busy ? null : _cloudDown,
+          ),
           IconButton(
             tooltip: 'Применить к загруженным письмам',
             icon: _busy
@@ -111,12 +142,15 @@ class _RulesScreenState extends ConsumerState<RulesScreen> {
                     trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                       Switch(
                         value: r.enabled,
-                        onChanged: (v) => ref.read(rulesProvider.notifier).upsert(r.copyWith(enabled: v)),
+                        onChanged: (v) async {
+                          await ref.read(rulesProvider.notifier).upsert(r.copyWith(enabled: v));
+                          await autoSyncRules(ref);
+                        },
                       ),
                       PopupMenuButton<String>(
                         onSelected: (v) {
-                          if (v == 'up') ref.read(rulesProvider.notifier).move(i, -1);
-                          if (v == 'down') ref.read(rulesProvider.notifier).move(i, 1);
+                          if (v == 'up') { ref.read(rulesProvider.notifier).move(i, -1).then((_) => autoSyncRules(ref)); }
+                          if (v == 'down') { ref.read(rulesProvider.notifier).move(i, 1).then((_) => autoSyncRules(ref)); }
                           if (v == 'edit') {
                             Navigator.push(context, MaterialPageRoute(builder: (_) => RuleEditScreen(rule: r)));
                           }
