@@ -189,20 +189,29 @@ class AdaptiveMailList extends ConsumerWidget {
             ),
           ],
         ),
-        body: Row(children: [
-          const SizedBox(width: 280, child: _Sidebar()),
-          const _MessagesPane(width: 400),
-          Expanded(
-            child: opened == null
-                ? const Center(child: Text('Выберите письмо для просмотра', style: TextStyle(color: Colors.grey)))
-                : MessageViewScreen(
-                    key: ValueKey(msgKey(opened)),
-                    message: opened,
-                    folderPath: path,
-                    embedded: true,
-                  ),
-          ),
-        ]),
+        body: LayoutBuilder(
+                    builder: (ctx, cons) {
+                      final w = cons.maxWidth;
+                      final side = w < 1100 ? 240.0 : 300.0;
+                      final listW = (w * 0.34).clamp(320.0, 520.0).toDouble();
+                      return Row(children: [
+                        SizedBox(width: side, child: const ClipRect(child: _Sidebar())),
+                        SizedBox(width: listW, child: ClipRect(child: _MessagesPane(width: listW))),
+                        Expanded(
+                          child: opened == null
+                              ? const Center(
+                                  child: Text('Выберите письмо для просмотра',
+                                      style: TextStyle(color: Colors.grey)))
+                              : MessageViewScreen(
+                                  key: ValueKey(msgKey(opened)),
+                                  message: opened,
+                                  folderPath: path,
+                                  embedded: true,
+                                ),
+                        ),
+                      ]);
+                    },
+                  )),
         floatingActionButton: compose,
       );
     }
@@ -356,7 +365,7 @@ class _Sidebar extends ConsumerWidget {
             },
           ),
         ),
-        Row(children: [
+        Wrap(spacing: 4, runSpacing: 4, children: [
           TextButton.icon(
             onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AddAccountScreen())),
             icon: const Icon(Icons.add),
@@ -404,6 +413,11 @@ class _Sidebar extends ConsumerWidget {
             loading: () => const Center(child: CircularProgressIndicator()),
             error: (e, s) => Center(child: Text('Ошибка: $e')),
             data: (folders) {
+              final labelCounts = <String, int>{};
+              for (final f in folders) {
+                final l = folderLabel(f.path);
+                labelCounts[l] = (labelCounts[l] ?? 0) + 1;
+              }
               if (folders.isEmpty) return const Center(child: Text('Папки не загружены'));
               return ListView(
                 children: folders.map((f) {
@@ -411,7 +425,11 @@ class _Sidebar extends ConsumerWidget {
                   final active = (selected == p) || (selected == null && p.toUpperCase() == 'INBOX');
                   return ListTile(
                     leading: Icon(folderIcon(p)),
-                    title: Text(folderLabel(p), overflow: TextOverflow.ellipsis),
+                    title: Text(
+                                (labelCounts[folderLabel(p)] ?? 0) > 1
+                                    ? '${folderLabel(p)} · $p'
+                                    : folderLabel(p),
+                                overflow: TextOverflow.ellipsis),
                     selected: active,
                     selectedTileColor: Theme.of(context).colorScheme.primaryContainer,
                     onTap: () => openFolder(p),
@@ -727,19 +745,19 @@ Future<void> _bulkDelete() async {
                         fontWeight: msg.isSeen ? FontWeight.normal : FontWeight.bold,
                         fontSize: compact ? 13 : 15,
                       )),
-                  subtitle: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
+                  subtitle: Text('$label · ${dateTextOf(msg)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
                   trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                    if (msg.isAnswered)
+                              if (msg.isAnswered)
                                 const Padding(padding: EdgeInsets.only(right: 2), child: Icon(Icons.reply_all, color: Colors.green, size: 15)),
-                              if (msg.isFlagged) const Padding(padding: EdgeInsets.only(right: 4), child: Icon(Icons.star, color: Colors.amber, size: 16)),
-                    Text(dateTextOf(msg), style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                              if (msg.isFlagged)
+                                const Padding(padding: EdgeInsets.only(right: 2), child: Icon(Icons.star, color: Colors.amber, size: 16)),
                               IconButton(
                                 tooltip: msg.isSeen ? 'Отметить непрочитанным' : 'Отметить прочитанным',
                                 icon: Icon(msg.isSeen ? Icons.mark_email_unread_outlined : Icons.mark_email_read_outlined),
                                 iconSize: 18,
                                 visualDensity: VisualDensity.compact,
                                 padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                                constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
                                 onPressed: busy ? null : () => _toggleSeenOne(msg),
                               ),
                               IconButton(
@@ -749,7 +767,7 @@ Future<void> _bulkDelete() async {
                                 color: cs.error,
                                 visualDensity: VisualDensity.compact,
                                 padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                                constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
                                 onPressed: busy ? null : () => _deleteOne(msg),
                               ),
                             ]),
@@ -852,14 +870,14 @@ Future<void> _bulkDelete() async {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Row(children: [
-              Text('Загружено: ${state.items.length}', style: const TextStyle(fontSize: 12, color: Colors.grey)),
+              Flexible(child: Text('Загружено: ${state.items.length}', overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: Colors.grey))),
               const SizedBox(width: 8),
               if (unread > 0)
-                Container(
+                Flexible(child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                   decoration: BoxDecoration(color: cs.primary, borderRadius: BorderRadius.circular(20)),
                   child: Text('непрочитанных $unread', style: TextStyle(fontSize: 11, color: cs.onPrimary)),
-                ),
+                )),
               const Spacer(),
               IconButton(
                 tooltip: starredOnly ? 'Показать все письма' : 'Только избранные',
