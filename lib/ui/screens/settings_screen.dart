@@ -297,6 +297,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
             ]),
           ),
+          const SizedBox(height: 16),
+          Card(
+            child: SwitchListTile(
+              secondary: const Icon(Icons.cleaning_services_outlined),
+              title: const Text('Удалять локальную копию письма'),
+              subtitle: const Text('При удалении письма стираются его текст и вложения с устройства'),
+              value: s.purgeCacheOnDelete,
+              onChanged: (v) => n.update(s.copyWith(purgeCacheOnDelete: v)),
+            ),
+          ),
           Card(
             child: ListTile(
               leading: const Icon(Icons.system_update),

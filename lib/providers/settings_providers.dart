@@ -20,6 +20,7 @@ class AppSettings {
   final int accentSeed;
   final bool collectContacts;
   final bool blockRemoteImages;
+  final bool purgeCacheOnDelete;
 
   const AppSettings({
     this.themeMode = ThemeMode.system,
@@ -39,6 +40,7 @@ class AppSettings {
     this.accentSeed = 0xFF2F6BFF,
     this.collectContacts = true,
     this.blockRemoteImages = true,
+    this.purgeCacheOnDelete = true,
   });
 
   AppSettings copyWith({
@@ -59,6 +61,7 @@ class AppSettings {
     int? accentSeed,
     bool? collectContacts,
     bool? blockRemoteImages,
+    bool? purgeCacheOnDelete,
   }) =>
       AppSettings(
         themeMode: themeMode ?? this.themeMode,
@@ -78,6 +81,7 @@ class AppSettings {
         accentSeed: accentSeed ?? this.accentSeed,
         collectContacts: collectContacts ?? this.collectContacts,
         blockRemoteImages: blockRemoteImages ?? this.blockRemoteImages,
+        purgeCacheOnDelete: purgeCacheOnDelete ?? this.purgeCacheOnDelete,
       );
 
   Map<String, dynamic> toJson() => {
@@ -98,6 +102,7 @@ class AppSettings {
         'accentSeed': accentSeed,
         'collectContacts': collectContacts,
         'blockRemoteImages': blockRemoteImages,
+        'purgeCacheOnDelete': purgeCacheOnDelete,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> j) {
@@ -124,6 +129,7 @@ class AppSettings {
       accentSeed: (j['accentSeed'] as int?) ?? 0xFF2F6BFF,
       collectContacts: (j['collectContacts'] as bool?) ?? true,
       blockRemoteImages: (j['blockRemoteImages'] as bool?) ?? true,
+      purgeCacheOnDelete: (j['purgeCacheOnDelete'] as bool?) ?? true,
     );
   }
 }

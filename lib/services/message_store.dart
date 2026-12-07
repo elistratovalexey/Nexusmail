@@ -170,6 +170,15 @@ class MessageStore {
     return stored;
   }
 
+
+  static Future<void> remove(String account, String? folder, String id) async {
+    try {
+      final r = await root();
+      final d = Directory('${r.path}$sep${safe(account)}$sep${safe(folder ?? 'INBOX')}$sep${safe(id)}');
+      if (await d.exists()) await d.delete(recursive: true);
+    } catch (_) {}
+  }
+
   static Future<Map<String, int>> stats() async {
     final r = await root();
     var bytes = 0;
