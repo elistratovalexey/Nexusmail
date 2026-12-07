@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:file_selector/file_selector.dart';
+import '../../services/mime_builder.dart';
 import 'package:enough_mail/enough_mail.dart';
 import '../../providers/mail_providers.dart';
 import '../../providers/settings_providers.dart';
@@ -13,7 +15,8 @@ class ComposeScreen extends ConsumerStatefulWidget {
   final String? folderPath;
   final String? quotedText;
   final String? initialTo;
-  const ComposeScreen({super.key, this.original, this.draft, this.isForward = false, this.folderPath, this.quotedText, this.initialTo});
+  final List<OutgoingAttachment> initialAttachments;
+  const ComposeScreen({super.key, this.original, this.draft, this.isForward = false, this.folderPath, this.quotedText, this.initialTo, this.initialAttachments = const []});
   @override
   ConsumerState<ComposeScreen> createState() => _ComposeScreenState();
 }
@@ -28,6 +31,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
   bool _saving = false;
   bool _showCopies = false;
   bool _replyAll = false;
+  late final List<OutgoingAttachment> _files = [...widget.initialAttachments];
 
   String _join(List<MailAddress>? list) =>
       (list ?? []).map((e) => e.email).where((e) => e.isNotEmpty).join(', ');
@@ -69,6 +73,23 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
 
   bool get _isReply => widget.original != null && !widget.isForward && widget.draft == null;
 
+  Future<void> _pick() async {
+    final picked = await openFiles();
+    if (picked.isEmpty) return;
+    final add = <OutgoingAttachment>[];
+    for (final x in picked) {
+      final len = await x.length();
+      add.add(OutgoingAttachment(path: x.path, name: x.name, size: len));
+    }
+    if (mounted) setState(() => _files.addAll(add));
+  }
+
+  String _sz(int b) {
+    if (b < 1024) return '$b Б';
+    if (b < 1048576) return '${(b / 1024).toStringAsFixed(1)} КБ';
+    return '${(b / 1048576).toStringAsFixed(1)} МБ';
+  }
+
   Future<void> _pickContacts(TextEditingController target) async {
     final picked = await Navigator.push<List<Contact>>(
         context, MaterialPageRoute(builder: (_) => const ContactPickerScreen()));
@@ -82,7 +103,11 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
     setState(() => _saving = true);
     try {
       final service = ref.read(mailServiceProvider);
-      await service.saveDraft(to: _to.text, cc: _cc.text, bcc: _bcc.text, subject: _subject.text, body: _body.text);
+      if (_files.isNotEmpty) {
+                  await service.saveComposedDraft(to: _to.text, cc: _cc.text, bcc: _bcc.text, subject: _subject.text, body: _body.text, attachments: _files);
+                } else {
+                  await service.saveDraft(to: _to.text, cc: _cc.text, bcc: _bcc.text, subject: _subject.text, body: _body.text);
+                }
       if (widget.draft != null) {
         await service.deleteDraft(widget.draft!, folderPath: widget.folderPath);
       }
@@ -106,7 +131,27 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
     }
     setState(() => _sending = true);
     try {
-      if (_isReply) {
+      if (_files.isNotEmpty) {
+        final quoted = widget.quotedText ?? '';
+        final bodyText = quoted.isEmpty ? _body.text : '${_body.text}\n\n$quoted';
+        var toText = _to.text.trim();
+        if (toText.isEmpty && widget.original != null) {
+          toText = senderOf(widget.original!)?.email ?? '';
+        }
+        if (toText.isEmpty) throw Exception('Укажите получателя');
+        await service.sendComposed(
+          to: toText,
+          cc: _cc.text,
+          bcc: _bcc.text,
+          subject: _subject.text,
+          body: bodyText,
+          attachments: _files,
+          inReplyTo: widget.original?.envelope?.messageId,
+        );
+        if (widget.draft != null) {
+          await service.deleteDraft(widget.draft!, folderPath: widget.folderPath);
+        }
+      } else if (_isReply) {
         await service.sendReply(original: widget.original!, body: _body.text, replyAll: _replyAll, quotedText: widget.quotedText);
       } else if (widget.original != null && widget.isForward) {
         await service.sendForward(
@@ -136,6 +181,11 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
       appBar: AppBar(
         title: Text(_title),
         actions: [
+          IconButton(
+            tooltip: 'Прикрепить файлы',
+            icon: const Icon(Icons.attach_file),
+            onPressed: busy ? null : _pick,
+          ),
           IconButton(
             tooltip: 'Сохранить черновик',
             icon: _saving
@@ -180,6 +230,25 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
             ),
           TextField(controller: _subject, decoration: const InputDecoration(labelText: 'Тема', border: OutlineInputBorder())),
           const SizedBox(height: 12),
+          if (_files.isNotEmpty) ...[
+            Align(alignment: Alignment.centerLeft, child: Text('Вложения: ${_files.length}', style: const TextStyle(fontSize: 12, color: Colors.grey))),
+            const SizedBox(height: 6),
+            SizedBox(
+              height: 44,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                children: _files.map((f) => Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: InputChip(
+                    avatar: const Icon(Icons.insert_drive_file, size: 16),
+                    label: Text('${f.name} · ${_sz(f.size)}'),
+                    onDeleted: () => setState(() => _files.remove(f)),
+                  ),
+                )).toList(),
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
           Expanded(
             child: TextField(
               controller: _body,

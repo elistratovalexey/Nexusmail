@@ -7,6 +7,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../providers/mail_providers.dart';
 import '../../providers/settings_providers.dart';
 import '../../services/message_store.dart';
+import '../../services/mime_builder.dart';
 import '../../services/file_opener.dart';
 import 'compose_screen.dart';
 

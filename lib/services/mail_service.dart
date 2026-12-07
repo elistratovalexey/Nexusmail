@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:enough_mail/enough_mail.dart';
 import '../models/account.dart';
 import 'message_store.dart';
+import 'mime_builder.dart';
 
 class MailService {
   MailClient? _client;
@@ -319,6 +320,51 @@ class MailService {
     final quoted = quotedText ?? builder.text ?? '';
     builder.text = quoted.isEmpty ? body : '$body\n\n$quoted';
     await _client!.sendMessageBuilder(builder);
+  }
+
+
+  Future<void> sendComposed({
+    required String to,
+    String cc = '',
+    String bcc = '',
+    required String subject,
+    required String body,
+    List<OutgoingAttachment> attachments = const [],
+    String? inReplyTo,
+  }) async {
+    if (!isConnected || _currentAccount == null) throw Exception('Not connected');
+    final msg = await MimeComposer.build(
+      from: _from,
+      to: _parse(to),
+      cc: _parse(cc),
+      bcc: _parse(bcc),
+      subject: subject,
+      body: body,
+      files: attachments,
+      inReplyTo: inReplyTo,
+    );
+    await _client!.sendMessage(msg);
+  }
+
+  Future<void> saveComposedDraft({
+    required String to,
+    String cc = '',
+    String bcc = '',
+    required String subject,
+    required String body,
+    List<OutgoingAttachment> attachments = const [],
+  }) async {
+    if (!isConnected || _currentAccount == null) throw Exception('Not connected');
+    final msg = await MimeComposer.build(
+      from: _from,
+      to: _parse(to),
+      cc: _parse(cc),
+      bcc: _parse(bcc),
+      subject: subject,
+      body: body,
+      files: attachments,
+    );
+    await _client!.saveDraftMessage(msg);
   }
 
   Future<void> disconnect() async {
