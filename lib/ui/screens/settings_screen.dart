@@ -9,6 +9,7 @@ import '../../services/message_store.dart';
 import 'accounts_screen.dart';
 import 'contacts_screen.dart';
 import 'rules_screen.dart';
+import 'outbox_screen.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -244,6 +245,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               subtitle: const Text('Автоотметка, звезда, перемещение и удаление новых писем'),
               trailing: FilledButton.tonal(
                 onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const RulesScreen())),
+                child: const Text('Открыть'),
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.outbox_outlined),
+              title: const Text('Исходящие (очередь)'),
+              subtitle: const Text('Письма, написанные без сети, уходят при подключении'),
+              trailing: FilledButton.tonal(
+                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const OutboxScreen())),
                 child: const Text('Открыть'),
               ),
             ),

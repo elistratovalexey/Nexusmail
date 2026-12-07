@@ -3,6 +3,7 @@ import 'package:enough_mail/enough_mail.dart';
 import '../models/account.dart';
 import 'message_store.dart';
 import 'mime_builder.dart';
+import 'outbox_store.dart';
 
 class MailService {
   MailClient? _client;
@@ -365,6 +366,14 @@ class MailService {
       files: attachments,
     );
     await _client!.saveDraftMessage(msg);
+  }
+
+
+  Future<void> sendQueued(OutboxItem item) async {
+    if (!isConnected) throw Exception('Нет подключения');
+    final text = await File(item.path).readAsString();
+    final msg = MimeMessage.parseFromText(text);
+    await _client!.sendMessage(msg);
   }
 
   Future<void> disconnect() async {

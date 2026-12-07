@@ -4,6 +4,7 @@ import 'package:file_selector/file_selector.dart';
 import '../../services/mime_builder.dart';
 import 'package:enough_mail/enough_mail.dart';
 import '../../providers/mail_providers.dart';
+import '../../providers/outbox_providers.dart';
 import '../../providers/settings_providers.dart';
 import '../../models/contact.dart';
 import 'contact_picker_screen.dart';
@@ -127,6 +128,39 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
     final needTo = !_isReply;
     if (needTo && _to.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Укажите получателя')));
+      return;
+    }
+    if (!service.isConnected) {
+      final acc = ref.read(currentAccountProvider);
+      if (acc == null) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Нет активного аккаунта')));
+        return;
+      }
+      final quoted = widget.quotedText ?? '';
+      final bodyText = quoted.isEmpty ? _body.text : '${_body.text}\n\n$quoted';
+      var toText = _to.text.trim();
+      if (toText.isEmpty && widget.original != null) {
+        toText = senderOf(widget.original!)?.email ?? '';
+      }
+      if (toText.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Укажите получателя')));
+        return;
+      }
+      await ref.read(outboxProvider.notifier).add(
+        accountId: acc.id,
+        from: MailAddress(acc.name, acc.email),
+        to: toText,
+        cc: _cc.text,
+        bcc: _bcc.text,
+        subject: _subject.text,
+        body: bodyText,
+        attachments: _files,
+        inReplyTo: widget.original?.envelope?.messageId,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Нет сети — письмо в «Исходящих»')));
+        Navigator.pop(context);
+      }
       return;
     }
     setState(() => _sending = true);
