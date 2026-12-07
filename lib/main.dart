@@ -39,7 +39,7 @@ class NexusMailApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final mode = ref.watch(settingsProvider.select((s) => s.themeMode));
-    const seed = Color(0xFF2F6BFF);
+    final seed = Color(ref.watch(settingsProvider.select((s) => s.accentSeed)));
     return MaterialApp(
       title: 'NexusMail',
       debugShowCheckedModeBanner: false,

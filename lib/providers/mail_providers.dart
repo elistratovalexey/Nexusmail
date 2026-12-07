@@ -128,16 +128,18 @@ class MessagesNotifier extends StateNotifier<MessagesState> {
     PrefsService.saveCache(_accountId, _folder ?? 'INBOX', items);
   }
 
-  Future<void> loadInitial() async {
+Future<void> loadInitial() async {
     if (!mounted) return;
-    state = state.copyWith(loading: true, clearError: true, newCount: 0);
+    final cached = await PrefsService.loadCache(_accountId, _folder ?? 'INBOX');
+    if (!mounted) return;
+    state = state.copyWith(loading: true, clearError: true, newCount: 0, cached: cached);
     try {
       final list = await _service.fetchPage(folderPath: _folder, page: 1, pageSize: _pageSize);
       if (!mounted) return;
-      state = state.copyWith(items: list, cached: const [], page: 1, hasMore: list.length >= _pageSize, loading: false);
+      state = state.copyWith(
+          items: list, cached: const [], page: 1, hasMore: list.length >= _pageSize, loading: false);
       _persist(list);
     } catch (e) {
-      final cached = await PrefsService.loadCache(_accountId, _folder ?? 'INBOX');
       if (!mounted) return;
       state = state.copyWith(loading: false, error: '$e', cached: cached, hasMore: false);
     }

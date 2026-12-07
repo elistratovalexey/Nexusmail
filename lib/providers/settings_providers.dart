@@ -16,6 +16,8 @@ class AppSettings {
   final String cloudUser;
   final String cloudPassword;
   final bool cloudAuto;
+  final bool colorCoding;
+  final int accentSeed;
 
   const AppSettings({
     this.themeMode = ThemeMode.system,
@@ -31,6 +33,8 @@ class AppSettings {
     this.cloudUser = '',
     this.cloudPassword = '',
     this.cloudAuto = false,
+    this.colorCoding = true,
+    this.accentSeed = 0xFF2F6BFF,
   });
 
   AppSettings copyWith({
@@ -47,6 +51,8 @@ class AppSettings {
     String? cloudUser,
     String? cloudPassword,
     bool? cloudAuto,
+    bool? colorCoding,
+    int? accentSeed,
   }) =>
       AppSettings(
         themeMode: themeMode ?? this.themeMode,
@@ -62,6 +68,8 @@ class AppSettings {
         cloudUser: cloudUser ?? this.cloudUser,
         cloudPassword: cloudPassword ?? this.cloudPassword,
         cloudAuto: cloudAuto ?? this.cloudAuto,
+        colorCoding: colorCoding ?? this.colorCoding,
+        accentSeed: accentSeed ?? this.accentSeed,
       );
 
   Map<String, dynamic> toJson() => {
@@ -78,6 +86,8 @@ class AppSettings {
         'cloudUser': cloudUser,
         'cloudPassword': cloudPassword,
         'cloudAuto': cloudAuto,
+        'colorCoding': colorCoding,
+        'accentSeed': accentSeed,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> j) {
@@ -100,6 +110,8 @@ class AppSettings {
       cloudUser: (j['cloudUser'] ?? '') as String,
       cloudPassword: (j['cloudPassword'] ?? '') as String,
       cloudAuto: (j['cloudAuto'] as bool?) ?? false,
+      colorCoding: (j['colorCoding'] as bool?) ?? true,
+      accentSeed: (j['accentSeed'] as int?) ?? 0xFF2F6BFF,
     );
   }
 }

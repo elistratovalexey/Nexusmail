@@ -182,6 +182,36 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ]),
             ),
           ),
+          const SizedBox(height: 16),
+          Card(
+            child: Column(children: [
+              SwitchListTile(
+                secondary: const Icon(Icons.palette_outlined),
+                title: const Text('Цветовое выделение писем'),
+                subtitle: const Text('Цвет отправителя, фон непрочитанных, оттенки звёзд и ответов'),
+                value: s.colorCoding,
+                onChanged: (v) => n.update(s.copyWith(colorCoding: v)),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: const Icon(Icons.color_lens_outlined),
+                title: const Text('Акцент интерфейса'),
+                trailing: DropdownButton<int>(
+                  value: s.accentSeed,
+                  underline: const SizedBox.shrink(),
+                  items: const [
+                    DropdownMenuItem(value: 0xFF2F6BFF, child: Text('Синий')),
+                    DropdownMenuItem(value: 0xFF00A6A6, child: Text('Бирюзовый')),
+                    DropdownMenuItem(value: 0xFF7C4DFF, child: Text('Фиолетовый')),
+                    DropdownMenuItem(value: 0xFF2E9E5B, child: Text('Зелёный')),
+                    DropdownMenuItem(value: 0xFFE8590C, child: Text('Оранжевый')),
+                    DropdownMenuItem(value: 0xFFD6336C, child: Text('Розовый')),
+                  ],
+                  onChanged: (v) => v == null ? null : n.update(s.copyWith(accentSeed: v)),
+                ),
+              ),
+            ]),
+          ),
           Card(
             child: ListTile(
               leading: const Icon(Icons.system_update),

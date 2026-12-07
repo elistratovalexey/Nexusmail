@@ -117,8 +117,77 @@ jobs:
           path: NexusMail-*-windows-portable.zip
           retention-days: 30
 
+  linux:
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Install Linux build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev
+          sudo apt-get install -y libstdc++-12-dev || sudo apt-get install -y libstdc++-13-dev || true
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+      - run: flutter config --enable-linux-desktop
+      - run: flutter create --platforms=linux .
+      - run: flutter pub get
+      - run: flutter pub run flutter_launcher_icons
+      - run: flutter build linux --release --build-name=${{ needs.version.outputs.version }} --build-number=${{ needs.version.outputs.build }}
+      - name: Package tar.gz and deb
+        run: |
+          set -e
+          V="${{ needs.version.outputs.version }}"
+          mkdir -p dist
+          tar -czf "dist/NexusMail-$V-linux-x64.tar.gz" -C build/linux/x64/release bundle
+          rm -rf pkg
+          mkdir -p pkg/DEBIAN pkg/opt/nexusmail pkg/usr/bin pkg/usr/share/applications pkg/usr/share/icons/hicolor/256x256/apps
+          cp -r build/linux/x64/release/bundle/. pkg/opt/nexusmail/
+          cat > pkg/DEBIAN/control <<EOF
+          Package: nexusmail
+          Version: $V
+          Section: mail
+          Priority: optional
+          Architecture: amd64
+          Maintainer: Alex Elistratov <elistratov.alexey@gmail.com>
+          Depends: libgtk-3-0t64 | libgtk-3-0, libglib2.0-0t64 | libglib2.0-0, liblzma5, libstdc++6
+          Description: NexusMail
+           Кроссплатформенный почтовый клиент IMAP/SMTP с кэшем писем и вложений.
+          EOF
+          printf '#!/bin/sh\nexec /opt/nexusmail/nexusmail "$@"\n' > pkg/usr/bin/nexusmail
+          chmod 755 pkg/usr/bin/nexusmail
+          cat > pkg/usr/share/applications/nexusmail.desktop <<EOF
+          [Desktop Entry]
+          Type=Application
+          Name=NexusMail
+          Comment=Почтовый клиент
+          Exec=/opt/nexusmail/nexusmail
+          Icon=nexusmail
+          Terminal=false
+          Categories=Network;Email;
+          EOF
+          cp assets/icon/icon.png pkg/usr/share/icons/hicolor/256x256/apps/nexusmail.png
+          dpkg-deb --build --root-owner-group pkg "dist/NexusMail_${V}_amd64.deb"
+      - name: Commit linux platform files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add linux
+          git commit -m "chore: linux platform [skip ci]" || echo "nothing"
+          git pull --rebase origin main || true
+          git push origin main || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NexusMail-linux-${{ needs.version.outputs.version }}
+          path: dist/*
+          retention-days: 30
+
   release:
-    needs: [version, android, windows]
+    needs: [version, android, windows, linux]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -131,4 +200,4 @@ jobs:
         run: |
           gh release create "v${{ needs.version.outputs.version }}" dist/* \
             --title "NexusMail v${{ needs.version.outputs.version }}" \
-            --notes "Windows: NexusMail-Setup-${{ needs.version.outputs.version }}.exe — установка и обновление поверх существующей версии. Android: APK. Portable: ZIP."
+            --notes "Windows: Setup.exe (обновление поверх) и portable ZIP. Ubuntu/Debian: .deb (sudo apt install ./NexusMail_*_amd64.deb) и tar.gz. Android: APK."

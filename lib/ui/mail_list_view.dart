@@ -95,6 +95,27 @@ List<_Row> _buildRows(List<MimeMessage> list, bool grouped) {
   return out;
 }
 
+const _senderPalette = <Color>[
+  Color(0xFF2F6BFF), Color(0xFF00A6A6), Color(0xFF7C4DFF), Color(0xFF2E9E5B),
+  Color(0xFFE8590C), Color(0xFFD6336C), Color(0xFF0EA5E9), Color(0xFFB45309),
+];
+
+Color senderColor(String seed) {
+  var h = 0;
+  for (final c in seed.codeUnits) {
+    h = (h * 31 + c) & 0x7fffffff;
+  }
+  return _senderPalette[h % _senderPalette.length];
+}
+
+Color? rowTint(MimeMessage m, ColorScheme cs, bool on) {
+  if (!on) return null;
+  if (!m.isSeen) return cs.primaryContainer.withOpacity(0.35);
+  if (m.isFlagged) return Colors.amber.withOpacity(0.12);
+  if (m.isAnswered) return Colors.green.withOpacity(0.10);
+  return null;
+}
+
 void _toast(BuildContext context, String text) {
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 }
@@ -667,11 +688,11 @@ Future<void> _bulkDelete() async {
                       ? Checkbox(value: checked, onChanged: (_) => _toggle(msg))
                       : CircleAvatar(
                           radius: compact ? 14 : 20,
-                          backgroundColor: msg.isSeen ? cs.surfaceContainerHighest : cs.primary,
+                          backgroundColor: colorCoding ? senderColor(label) : (msg.isSeen ? cs.surfaceContainerHighest : cs.primary),
                           child: Text(
                             label.isNotEmpty ? label[0].toUpperCase() : '?',
                             style: TextStyle(
-                              color: msg.isSeen ? cs.onSurface : cs.onPrimary,
+                              color: colorCoding ? Colors.white : (msg.isSeen ? cs.onSurface : cs.onPrimary),
                               fontWeight: FontWeight.bold,
                               fontSize: compact ? 12 : 15,
                             ),
@@ -686,7 +707,9 @@ Future<void> _bulkDelete() async {
                       )),
                   subtitle: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
                   trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                    if (msg.isFlagged) const Padding(padding: EdgeInsets.only(right: 4), child: Icon(Icons.star, color: Colors.amber, size: 16)),
+                    if (msg.isAnswered)
+                                const Padding(padding: EdgeInsets.only(right: 2), child: Icon(Icons.reply_all, color: Colors.green, size: 15)),
+                              if (msg.isFlagged) const Padding(padding: EdgeInsets.only(right: 4), child: Icon(Icons.star, color: Colors.amber, size: 16)),
                     Text(dateTextOf(msg), style: const TextStyle(fontSize: 11, color: Colors.grey)),
                               IconButton(
                                 tooltip: msg.isSeen ? 'Отметить непрочитанным' : 'Отметить прочитанным',
@@ -742,7 +765,15 @@ Future<void> _bulkDelete() async {
             title: Text(c.subject, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14)),
             subtitle: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
             trailing: Text(c.date, style: const TextStyle(fontSize: 11, color: Colors.grey)),
-            onTap: () => _toast(context, 'Нет соединения — доступна только сохранённая копия списка'),
+            onTap: () {
+                        final m = MimeMessage();
+                        m.uid = c.uid;
+                        Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                                builder: (_) => MessageViewScreen(
+                                    message: m, folderPath: folder, titleOverride: c.subject)));
+                      },
           );
         },
       );
@@ -761,6 +792,7 @@ Future<void> _bulkDelete() async {
     return SizedBox(
       width: widget.width,
       child: Column(children: [
+                  if (state.loading) const LinearProgressIndicator(minHeight: 2),
         if (selectionMode)
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
@@ -841,7 +873,9 @@ Future<void> _bulkDelete() async {
             child: ListTile(
               dense: true,
               leading: const Icon(Icons.cloud_off),
-              title: const Text('Офлайн — сохранённая копия списка'),
+              title: Text(state.loading
+                          ? 'Обновление с сервера… показана сохранённая копия'
+                          : 'Офлайн — сохранённая копия списка'),
               trailing: IconButton(icon: const Icon(Icons.refresh), onPressed: notifier.refresh),
             ),
           ),

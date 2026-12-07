@@ -14,7 +14,8 @@ class MessageViewScreen extends ConsumerStatefulWidget {
   final MimeMessage message;
   final String? folderPath;
   final bool embedded;
-  const MessageViewScreen({super.key, required this.message, this.folderPath, this.embedded = false});
+  final String? titleOverride;
+  const MessageViewScreen({super.key, required this.message, this.folderPath, this.embedded = false, this.titleOverride});
   @override
   ConsumerState<MessageViewScreen> createState() => _MessageViewScreenState();
 }
@@ -390,7 +391,7 @@ Future<void> _openAttachment(StoredAttachment a) async {
       ]);
     }
     return Scaffold(
-      appBar: AppBar(title: Text(subjectOf(widget.message)), actions: _actions()),
+      appBar: AppBar(title: Text(widget.titleOverride ?? subjectOf(widget.message)), actions: _actions()),
       body: _themed(content),
     );
   }
