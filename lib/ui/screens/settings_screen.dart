@@ -8,6 +8,7 @@ import '../../services/cloud_service.dart';
 import '../../services/message_store.dart';
 import 'accounts_screen.dart';
 import 'contacts_screen.dart';
+import 'rules_screen.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -234,6 +235,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 onChanged: (v) => n.update(s.copyWith(collectContacts: v)),
               ),
             ]),
+          ),
+          const SizedBox(height: 16),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.rule_folder_outlined),
+              title: const Text('Правила обработки писем'),
+              subtitle: const Text('Автоотметка, звезда, перемещение и удаление новых писем'),
+              trailing: FilledButton.tonal(
+                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const RulesScreen())),
+                child: const Text('Открыть'),
+              ),
+            ),
           ),
           Card(
             child: ListTile(

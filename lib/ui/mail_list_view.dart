@@ -6,6 +6,7 @@ import 'package:enough_mail/enough_mail.dart';
 import '../models/account.dart';
 import '../providers/mail_providers.dart';
 import '../providers/settings_providers.dart';
+import '../services/rules_engine.dart';
 import 'screens/add_account_screen.dart';
 import 'screens/compose_screen.dart';
 import 'screens/message_view_screen.dart';
@@ -447,9 +448,22 @@ class _MessagesPaneState extends ConsumerState<_MessagesPane> {
     final sec = ref.read(settingsProvider).pollSeconds;
     _timer?.cancel();
     if (sec > 0) {
-      _timer = Timer.periodic(Duration(seconds: sec), (_) {
-        ref.read(messagesProvider.notifier).checkForNew();
-      });
+      _timer = Timer.periodic(Duration(seconds: sec), (_) async {
+                  final folder = ref.read(selectedFolderPathProvider);
+                  final isInbox = folder == null || folder.toUpperCase() == 'INBOX';
+                  final notifier = ref.read(messagesProvider.notifier);
+                  final before = ref.read(messagesProvider).items.map(msgKey).toSet();
+                  await notifier.checkForNew();
+                  if (!mounted || !isInbox) return;
+                  final fresh = ref
+                      .read(messagesProvider)
+                      .items
+                      .where((m) => !before.contains(msgKey(m)))
+                      .toList();
+                  if (fresh.isEmpty) return;
+                  final n = await RulesEngine.apply(ref, fresh, folderPath: folder);
+                  if (n > 0 && mounted) _toast(context, 'Правила применены: $n');
+                });
     }
   }
 
