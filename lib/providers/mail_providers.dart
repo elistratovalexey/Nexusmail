@@ -237,6 +237,7 @@ final messagesProvider = StateNotifierProvider<MessagesNotifier, MessagesState>(
   final account = ref.watch(currentAccountProvider);
   final folder = ref.watch(selectedFolderPathProvider);
   final size = ref.watch(settingsProvider.select((s) => s.pageSize));
+  final collect = ref.watch(settingsProvider.select((s) => s.collectContacts));
   final notifier = MessagesNotifier(service, folder, account?.id ?? 'none', size, collect);
   if (account != null && service.isConnected) {
     Future.microtask(notifier.loadInitial);
