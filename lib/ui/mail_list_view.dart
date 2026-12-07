@@ -211,7 +211,7 @@ class AdaptiveMailList extends ConsumerWidget {
                         ),
                       ]);
                     },
-                  )),
+                  ),
         floatingActionButton: compose,
       );
     }
