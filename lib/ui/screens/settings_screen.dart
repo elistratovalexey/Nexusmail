@@ -7,6 +7,7 @@ import '../../services/update_service.dart';
 import '../../services/cloud_service.dart';
 import '../../services/message_store.dart';
 import 'accounts_screen.dart';
+import 'contacts_screen.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -209,6 +210,28 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ],
                   onChanged: (v) => v == null ? null : n.update(s.copyWith(accentSeed: v)),
                 ),
+              ),
+            ]),
+          ),
+          const SizedBox(height: 16),
+          Card(
+            child: Column(children: [
+              ListTile(
+                leading: const Icon(Icons.contacts_outlined),
+                title: const Text('Адресная книга'),
+                subtitle: const Text('Контакты из аккаунтов, писем и вручную, синхронизация с облаком'),
+                trailing: FilledButton.tonal(
+                  onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ContactsScreen())),
+                  child: const Text('Открыть'),
+                ),
+              ),
+              const Divider(height: 1),
+              SwitchListTile(
+                secondary: const Icon(Icons.auto_awesome_outlined),
+                title: const Text('Собирать контакты из писем'),
+                subtitle: const Text('Добавлять отправителей загруженных писем'),
+                value: s.collectContacts,
+                onChanged: (v) => n.update(s.copyWith(collectContacts: v)),
               ),
             ]),
           ),

@@ -75,4 +75,37 @@ class CloudService {
     if (res.statusCode >= 200 && res.statusCode < 300) return 'Соединение успешно: $uri';
     throw Exception('HTTP ${res.statusCode} для $uri');
   }
+
+  static Uri resolveFile(String raw, String name) {
+    var u = raw.trim();
+    if (!u.startsWith('http://') && !u.startsWith('https://')) u = 'https://$u';
+    if (u.toLowerCase().endsWith('.json')) {
+      final i = u.lastIndexOf('/');
+      u = i >= 0 ? u.substring(0, i + 1) : '';
+    }
+    if (!u.endsWith('/')) u = '$u/';
+    return Uri.parse('$u$name');
+  }
+
+  static Future<void> putJson(CloudConfig c, String name, String body) async {
+    if (!c.isConfigured) throw Exception('Облако не настроено');
+    final res = await http
+        .put(resolveFile(c.url, name), headers: _headers(c), body: utf8.encode(body))
+        .timeout(const Duration(seconds: 25));
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw Exception('Облако ответило ${res.statusCode}');
+    }
+  }
+
+  static Future<String?> getJson(CloudConfig c, String name) async {
+    if (!c.isConfigured) throw Exception('Облако не настроено');
+    final res = await http
+        .get(resolveFile(c.url, name), headers: _headers(c))
+        .timeout(const Duration(seconds: 25));
+    if (res.statusCode == 404) return null;
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw Exception('Облако ответило ${res.statusCode}');
+    }
+    return utf8.decode(res.bodyBytes);
+  }
 }

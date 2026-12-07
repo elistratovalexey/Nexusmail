@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:enough_mail/enough_mail.dart';
 import '../../providers/mail_providers.dart';
 import '../../providers/settings_providers.dart';
+import '../../models/contact.dart';
+import 'contact_picker_screen.dart';
 
 class ComposeScreen extends ConsumerStatefulWidget {
   final MimeMessage? original;
@@ -10,7 +12,8 @@ class ComposeScreen extends ConsumerStatefulWidget {
   final bool isForward;
   final String? folderPath;
   final String? quotedText;
-  const ComposeScreen({super.key, this.original, this.draft, this.isForward = false, this.folderPath, this.quotedText});
+  final String? initialTo;
+  const ComposeScreen({super.key, this.original, this.draft, this.isForward = false, this.folderPath, this.quotedText, this.initialTo});
   @override
   ConsumerState<ComposeScreen> createState() => _ComposeScreenState();
 }
@@ -32,6 +35,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
   @override
   void initState() {
     super.initState();
+    if ((widget.initialTo ?? '').isNotEmpty) _to.text = widget.initialTo!;
     final sig = ref.read(settingsProvider).signature.trim();
     final sigBlock = sig.isEmpty ? '' : '\n\n-- \n$sig';
     final d = widget.draft;
@@ -64,6 +68,15 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
   }
 
   bool get _isReply => widget.original != null && !widget.isForward && widget.draft == null;
+
+  Future<void> _pickContacts(TextEditingController target) async {
+    final picked = await Navigator.push<List<Contact>>(
+        context, MaterialPageRoute(builder: (_) => const ContactPickerScreen()));
+    if (picked == null || picked.isEmpty) return;
+    final existing = target.text.trim();
+    final add = picked.map((c) => c.email).join(', ');
+    setState(() => target.text = existing.isEmpty ? add : '$existing, $add');
+  }
 
   Future<void> _saveDraft() async {
     setState(() => _saving = true);
@@ -142,7 +155,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
       body: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(children: [
-          TextField(controller: _to, decoration: const InputDecoration(labelText: 'Кому', border: OutlineInputBorder())),
+          TextField(controller: _to, decoration: InputDecoration(labelText: 'Кому', border: const OutlineInputBorder(), suffixIcon: IconButton(tooltip: 'Адресная книга', icon: const Icon(Icons.contacts), onPressed: () => _pickContacts(_to)))),
           Align(
             alignment: Alignment.centerRight,
             child: TextButton.icon(
@@ -152,9 +165,9 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
             ),
           ),
           if (_showCopies) ...[
-            TextField(controller: _cc, decoration: const InputDecoration(labelText: 'Копия (CC)', border: OutlineInputBorder())),
+            TextField(controller: _cc, decoration: InputDecoration(labelText: 'Копия (CC)', border: const OutlineInputBorder(), suffixIcon: IconButton(tooltip: 'Адресная книга', icon: const Icon(Icons.contacts), onPressed: () => _pickContacts(_cc)))),
             const SizedBox(height: 12),
-            TextField(controller: _bcc, decoration: const InputDecoration(labelText: 'Скрытая копия (BCC)', border: OutlineInputBorder())),
+            TextField(controller: _bcc, decoration: InputDecoration(labelText: 'Скрытая копия (BCC)', border: const OutlineInputBorder(), suffixIcon: IconButton(tooltip: 'Адресная книга', icon: const Icon(Icons.contacts), onPressed: () => _pickContacts(_bcc)))),
             const SizedBox(height: 12),
           ],
           if (_isReply)

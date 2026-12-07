@@ -6,12 +6,14 @@ import 'providers/settings_providers.dart';
 import 'services/mail_service.dart';
 import 'services/storage_service.dart';
 import 'services/prefs_service.dart';
+import 'services/contacts_store.dart';
 import 'ui/mail_list_view.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final accounts = await StorageService.loadAccounts();
   final settings = AppSettings.fromJson(await PrefsService.loadSettings());
+  await ContactsStore.syncAccounts(accounts);
   final service = MailService();
   NexusMailAccount? current;
   if (accounts.isNotEmpty) {

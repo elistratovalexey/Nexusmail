@@ -4,6 +4,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import '../services/mail_service.dart';
 import '../services/storage_service.dart';
 import '../services/prefs_service.dart';
+import '../services/contacts_store.dart';
 import '../models/account.dart';
 import '../models/cached_mail.dart';
 import 'settings_providers.dart';
@@ -110,11 +111,20 @@ class MessagesNotifier extends StateNotifier<MessagesState> {
   final String? _folder;
   final String _accountId;
   final int _pageSize;
+  final bool _collect;
 
-  MessagesNotifier(this._service, this._folder, this._accountId, this._pageSize)
+  MessagesNotifier(this._service, this._folder, this._accountId, this._pageSize, this._collect)
       : super(const MessagesState());
 
   void _persist(List<MimeMessage> list) {
+    if (_collect) {
+      for (final m in list) {
+        final snd = senderOf(m);
+        if (snd != null && snd.email.isNotEmpty) {
+          ContactsStore.addSeen(snd.personalName ?? '', snd.email);
+        }
+      }
+    }
     final items = list
         .map((m) => CachedMail(
               uid: m.uid,
@@ -227,7 +237,7 @@ final messagesProvider = StateNotifierProvider<MessagesNotifier, MessagesState>(
   final account = ref.watch(currentAccountProvider);
   final folder = ref.watch(selectedFolderPathProvider);
   final size = ref.watch(settingsProvider.select((s) => s.pageSize));
-  final notifier = MessagesNotifier(service, folder, account?.id ?? 'none', size);
+  final notifier = MessagesNotifier(service, folder, account?.id ?? 'none', size, collect);
   if (account != null && service.isConnected) {
     Future.microtask(notifier.loadInitial);
   }
@@ -340,6 +350,7 @@ class AccountsNotifier extends StateNotifier<List<NexusMailAccount>> {
   void addAccount(NexusMailAccount a) {
     state = [...state, a];
     StorageService.saveAccounts(state);
+    ContactsStore.syncAccounts([a]);
   }
 
 
@@ -349,6 +360,7 @@ class AccountsNotifier extends StateNotifier<List<NexusMailAccount>> {
         ? [...state.sublist(0, i), a, ...state.sublist(i + 1)]
         : [...state, a];
     StorageService.saveAccounts(state);
+    ContactsStore.syncAccounts([a]);
   }
 
   int mergeCloud(List<NexusMailAccount> incoming) {

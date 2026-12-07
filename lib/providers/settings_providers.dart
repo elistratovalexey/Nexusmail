@@ -18,6 +18,7 @@ class AppSettings {
   final bool cloudAuto;
   final bool colorCoding;
   final int accentSeed;
+  final bool collectContacts;
 
   const AppSettings({
     this.themeMode = ThemeMode.system,
@@ -35,6 +36,7 @@ class AppSettings {
     this.cloudAuto = false,
     this.colorCoding = true,
     this.accentSeed = 0xFF2F6BFF,
+    this.collectContacts = true,
   });
 
   AppSettings copyWith({
@@ -53,6 +55,7 @@ class AppSettings {
     bool? cloudAuto,
     bool? colorCoding,
     int? accentSeed,
+    bool? collectContacts,
   }) =>
       AppSettings(
         themeMode: themeMode ?? this.themeMode,
@@ -70,6 +73,7 @@ class AppSettings {
         cloudAuto: cloudAuto ?? this.cloudAuto,
         colorCoding: colorCoding ?? this.colorCoding,
         accentSeed: accentSeed ?? this.accentSeed,
+        collectContacts: collectContacts ?? this.collectContacts,
       );
 
   Map<String, dynamic> toJson() => {
@@ -88,6 +92,7 @@ class AppSettings {
         'cloudAuto': cloudAuto,
         'colorCoding': colorCoding,
         'accentSeed': accentSeed,
+        'collectContacts': collectContacts,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> j) {
@@ -112,6 +117,7 @@ class AppSettings {
       cloudAuto: (j['cloudAuto'] as bool?) ?? false,
       colorCoding: (j['colorCoding'] as bool?) ?? true,
       accentSeed: (j['accentSeed'] as int?) ?? 0xFF2F6BFF,
+      collectContacts: (j['collectContacts'] as bool?) ?? true,
     );
   }
 }
