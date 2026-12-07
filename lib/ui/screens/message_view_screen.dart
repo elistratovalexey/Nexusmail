@@ -7,6 +7,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../providers/mail_providers.dart';
 import '../../providers/settings_providers.dart';
 import '../../services/message_store.dart';
+import '../../services/html_sanitizer.dart';
 import '../../services/mime_builder.dart';
 import '../../services/file_opener.dart';
 import 'compose_screen.dart';
@@ -26,6 +27,7 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
   StoredMessage? _stored;
   bool _busy = false;
   bool _offline = false;
+  bool _showImages = false;
 
   @override
   void initState() {
@@ -48,6 +50,11 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
         await ref.read(mailServiceProvider).setSeenBulk([widget.message], true, folderPath: widget.folderPath);
       } catch (_) {}
     }).catchError((_) {});
+  }
+
+  bool _blocked(String html) {
+    final on = ref.watch(settingsProvider.select((s) => s.blockRemoteImages));
+    return on && !_showImages && HtmlSanitizer.hasRemoteImages(html);
   }
 
   bool get _isDraft => (widget.folderPath ?? '').toLowerCase().contains('draft');
@@ -332,9 +339,24 @@ Future<void> _openAttachment(StoredAttachment a) async {
                 ),
               ]),
               const Divider(height: 24),
-              if (html != null && html.trim().isNotEmpty)
-                HtmlWidget(html)
-              else
+              if (html != null && html.trim().isNotEmpty) ...[
+                if (_blocked(html))
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.secondaryContainer,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(children: [
+                      const Icon(Icons.visibility_off_outlined, size: 18),
+                      const SizedBox(width: 8),
+                      const Expanded(child: Text('Внешние изображения скрыты (защита от трекеров)', style: TextStyle(fontSize: 12))),
+                      TextButton(onPressed: () => setState(() => _showImages = true), child: const Text('Показать')),
+                    ]),
+                  ),
+                HtmlWidget(HtmlSanitizer.strip(html, blockRemote: _blocked(html))),
+              ] else
                 SelectableText(s.plain.isEmpty ? '(пустое письмо)' : s.plain),
               if (s.attachments.isNotEmpty) ...[
                 const Divider(height: 32),

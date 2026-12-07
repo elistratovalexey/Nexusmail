@@ -11,6 +11,7 @@ import 'contacts_screen.dart';
 import 'rules_screen.dart';
 import 'outbox_screen.dart';
 import 'backup_screen.dart';
+import 'templates_screen.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -273,6 +274,28 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 child: const Text('Открыть'),
               ),
             ),
+          ),
+          const SizedBox(height: 16),
+          Card(
+            child: Column(children: [
+              SwitchListTile(
+                secondary: const Icon(Icons.visibility_off_outlined),
+                title: const Text('Скрывать внешние изображения'),
+                subtitle: const Text('Защита от трекеров в HTML-письмах; скрипты вырезаются всегда'),
+                value: s.blockRemoteImages,
+                onChanged: (v) => n.update(s.copyWith(blockRemoteImages: v)),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: const Icon(Icons.bolt_outlined),
+                title: const Text('Шаблоны ответов'),
+                subtitle: const Text('Частые фразы для вставки в письмо'),
+                trailing: FilledButton.tonal(
+                  onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TemplatesScreen())),
+                  child: const Text('Открыть'),
+                ),
+              ),
+            ]),
           ),
           Card(
             child: ListTile(

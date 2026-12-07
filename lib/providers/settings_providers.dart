@@ -19,6 +19,7 @@ class AppSettings {
   final bool colorCoding;
   final int accentSeed;
   final bool collectContacts;
+  final bool blockRemoteImages;
 
   const AppSettings({
     this.themeMode = ThemeMode.system,
@@ -37,6 +38,7 @@ class AppSettings {
     this.colorCoding = true,
     this.accentSeed = 0xFF2F6BFF,
     this.collectContacts = true,
+    this.blockRemoteImages = true,
   });
 
   AppSettings copyWith({
@@ -56,6 +58,7 @@ class AppSettings {
     bool? colorCoding,
     int? accentSeed,
     bool? collectContacts,
+    bool? blockRemoteImages,
   }) =>
       AppSettings(
         themeMode: themeMode ?? this.themeMode,
@@ -74,6 +77,7 @@ class AppSettings {
         colorCoding: colorCoding ?? this.colorCoding,
         accentSeed: accentSeed ?? this.accentSeed,
         collectContacts: collectContacts ?? this.collectContacts,
+        blockRemoteImages: blockRemoteImages ?? this.blockRemoteImages,
       );
 
   Map<String, dynamic> toJson() => {
@@ -93,6 +97,7 @@ class AppSettings {
         'colorCoding': colorCoding,
         'accentSeed': accentSeed,
         'collectContacts': collectContacts,
+        'blockRemoteImages': blockRemoteImages,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> j) {
@@ -118,6 +123,7 @@ class AppSettings {
       colorCoding: (j['colorCoding'] as bool?) ?? true,
       accentSeed: (j['accentSeed'] as int?) ?? 0xFF2F6BFF,
       collectContacts: (j['collectContacts'] as bool?) ?? true,
+      blockRemoteImages: (j['blockRemoteImages'] as bool?) ?? true,
     );
   }
 }

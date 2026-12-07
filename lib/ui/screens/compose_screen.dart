@@ -5,6 +5,8 @@ import '../../services/mime_builder.dart';
 import 'package:enough_mail/enough_mail.dart';
 import '../../providers/mail_providers.dart';
 import '../../providers/outbox_providers.dart';
+import '../../providers/templates_providers.dart';
+import '../../models/quick_template.dart';
 import '../../providers/settings_providers.dart';
 import '../../models/contact.dart';
 import 'contact_picker_screen.dart';
@@ -73,6 +75,45 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
   }
 
   bool get _isReply => widget.original != null && !widget.isForward && widget.draft == null;
+
+  Future<void> _pickTemplate() async {
+    final list = ref.read(templatesProvider);
+    if (list.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Шаблонов нет — добавьте их в настройках')));
+      return;
+    }
+    final t = await showModalBottomSheet<QuickTemplate>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('Выберите шаблон', style: TextStyle(fontWeight: FontWeight.bold)),
+            ),
+            for (final e in list)
+              ListTile(
+                leading: const Icon(Icons.bolt_outlined),
+                title: Text(e.title),
+                subtitle: Text(e.text, maxLines: 2, overflow: TextOverflow.ellipsis),
+                onTap: () => Navigator.pop(ctx, e),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (t == null) return;
+    final text = _body.text;
+    final sel = _body.selection;
+    final pos = (sel.baseOffset >= 0 && sel.baseOffset <= text.length) ? sel.baseOffset : text.length;
+    final next = text.substring(0, pos) + t.text + text.substring(pos);
+    setState(() {
+      _body.text = next;
+      _body.selection = TextSelection.collapsed(offset: pos + t.text.length);
+    });
+  }
 
   Future<void> _pick() async {
     final picked = await openFiles();
@@ -215,6 +256,11 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
       appBar: AppBar(
         title: Text(_title),
         actions: [
+          IconButton(
+            tooltip: 'Шаблоны',
+            icon: const Icon(Icons.bolt_outlined),
+            onPressed: busy ? null : _pickTemplate,
+          ),
           IconButton(
             tooltip: 'Прикрепить файлы',
             icon: const Icon(Icons.attach_file),
