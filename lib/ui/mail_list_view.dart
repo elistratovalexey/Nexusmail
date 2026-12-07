@@ -619,6 +619,7 @@ Future<void> _bulkDelete() async {
     final ids = ref.watch(selectedIdsProvider);
     final busy = ref.watch(bulkBusyProvider);
     final compact = ref.watch(settingsProvider.select((s) => s.compact));
+    final colorCoding = ref.watch(settingsProvider.select((s) => s.colorCoding));
     final isWide = MediaQuery.of(context).size.width > 800;
     final opened = ref.watch(selectedMessageProvider);
     final cs = Theme.of(context).colorScheme;
@@ -684,6 +685,7 @@ Future<void> _bulkDelete() async {
                   visualDensity: compact ? VisualDensity.compact : VisualDensity.standard,
                   selected: selectionMode ? checked : (opened != null && msgKey(opened) == k),
                   selectedTileColor: cs.primaryContainer,
+                  tileColor: rowTint(msg, cs, colorCoding),
                   leading: selectionMode
                       ? Checkbox(value: checked, onChanged: (_) => _toggle(msg))
                       : CircleAvatar(
