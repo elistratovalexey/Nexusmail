@@ -81,7 +81,7 @@ for f in sorted(LIB.rglob('*.dart')):
         if re.search(r'\bprint\(', ln): add(warn, f, i, 'print в продакшн-коде')
         if 'TODO' in ln or 'FIXME' in ln: add(info, f, i, 'незакрытая метка')
 
-    if len(lines) > 800: add(info, f, 0, f'файл {len(lines)} строк — кандидат на декомпозицию')
+    if len(lines) > 500: add(info, f, 0, f'файл {len(lines)} строк — модуль велик — держите UI-файлы до 500 строк')
     if '.list(recursive: true' in code and 'Isolate.run' not in code:
         add(warn, f, 0, 'рекурсивный обход ФС в UI-изоляте')
     if 'SharedPreferences' in code and "'password'" in src:
