@@ -940,19 +940,19 @@ Future<void> _bulkDelete() async {
               children: [
                 FilterChip(
                   label: const Text('Непрочитанные'),
-                  selected: unreadOnly,
+                  selected: ref.watch(unreadOnlyProvider),
                   onSelected: (v) => ref.read(unreadOnlyProvider.notifier).state = v,
                 ),
                 const SizedBox(width: 6),
                 FilterChip(
                   label: const Text('Избранные'),
-                  selected: starredOnly,
+                  selected: ref.watch(starredOnlyProvider),
                   onSelected: (v) => ref.read(starredOnlyProvider.notifier).state = v,
                 ),
                 const SizedBox(width: 6),
                 FilterChip(
                   label: const Text('Отвеченные'),
-                  selected: answeredOnly,
+                  selected: ref.watch(answeredOnlyProvider),
                   onSelected: (v) => ref.read(answeredOnlyProvider.notifier).state = v,
                 ),
               ],
