@@ -165,7 +165,7 @@ class AdaptiveMailList extends ConsumerWidget {
                   final folderW = c.maxWidth < 1300 ? 220.0 : 260.0;
                   final listW = (c.maxWidth * 0.36).clamp(330.0, 560.0).toDouble();
                   return Row(children: [
-                    SizedBox(width: folderW, child: ClipRect(child: _FolderPane())),
+                    SizedBox(width: folderW, child: const ClipRect(child: const _FolderPane())),
                     VerticalDivider(width: 1, color: Tb.border(context)),
                     SizedBox(width: listW, child: ClipRect(child: const _MessageList())),
                     VerticalDivider(width: 1, color: Tb.border(context)),
@@ -203,7 +203,7 @@ class AdaptiveMailList extends ConsumerWidget {
           ),
         ],
       ),
-      drawer: Drawer(backgroundColor: Tb.pane(context), child: _FolderPane()),
+      drawer: Drawer(backgroundColor: Tb.pane(context), child: const _FolderPane()),
       body: const _MessageList(),
       bottomNavigationBar: const _StatusBar(),
     );
@@ -406,7 +406,7 @@ class _TabStrip extends ConsumerWidget {
 }
 
 class _FolderPane extends ConsumerWidget {
-  _FolderPane();
+  const _FolderPane();
 
   Future<void> _switch(BuildContext context, WidgetRef ref, NexusMailAccount a) async {
     final svc = ref.read(mailServiceProvider);
@@ -645,7 +645,7 @@ class _FolderPane extends ConsumerWidget {
 class _MessageList extends ConsumerStatefulWidget {
   const _MessageList();
   @override
-  ConsumerState<_MessageList> createState() => _MessageListState();
+  State<_MessageList> createState() => _MessageListState();
 }
 
 class _MessageListState extends ConsumerState<_MessageList> {

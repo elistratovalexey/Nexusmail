@@ -514,66 +514,7 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
       ),
     );
 
-    final actions = <Widget>[
-      IconButton(
-        tooltip: 'Ответить',
-        icon: const Icon(Icons.reply),
-        onPressed: _stored == null
-            ? null
-            : () => Navigator.push(context,
-                MaterialPageRoute(builder: (_) => ComposeScreen(original: widget.message, quotedText: _quoted))),
-      ),
-      IconButton(
-        tooltip: 'Переслать',
-        icon: const Icon(Icons.forward),
-        onPressed: _stored == null
-            ? null
-            : () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                    builder: (_) => ComposeScreen(
-                        original: widget.message,
-                        isForward: true,
-                        quotedText: _quoted,
-                        initialAttachments: _cachedFiles))),
-      ),
-      IconButton(
-        tooltip: _flagged ? 'Убрать звезду' : 'В избранное',
-        icon: Icon(_flagged ? Icons.star : Icons.star_border, color: _flagged ? Colors.amber : null),
-        onPressed: _toggleStar,
-      ),
-      IconButton(
-        tooltip: 'Скачать заново',
-        icon: const Icon(Icons.cloud_download_outlined),
-        onPressed: () => _open(true),
-      ),
-      PopupMenuButton<String>(
-        tooltip: 'Ещё',
-        onSelected: (v) {
-          if (v == 'share') _shareText();
-          if (v == 'eml') _exportEml();
-          if (v == 'unread') _markUnread();
-          if (v == 'move') _move();
-          if (v == 'delete') _delete();
-          if (v == 'text') setState(() => _asText = !_asText);
-          if (v == 'edit') {
-            Navigator.push(
-                context,
-                MaterialPageRoute(
-                    builder: (_) => ComposeScreen(draft: widget.message, folderPath: widget.folderPath)));
-          }
-        },
-        itemBuilder: (ctx) => [
-          if (_isDraft) const PopupMenuItem(value: 'edit', child: Text('Редактировать черновик')),
-          PopupMenuItem(value: 'text', child: Text(_asText ? 'Показать HTML' : 'Показать как текст')),
-          const PopupMenuItem(value: 'share', child: Text('Поделиться текстом')),
-          const PopupMenuItem(value: 'eml', child: Text('Сохранить как .eml')),
-          const PopupMenuItem(value: 'unread', child: Text('Отметить непрочитанным')),
-          const PopupMenuItem(value: 'move', child: Text('Переместить…')),
-          const PopupMenuItem(value: 'delete', child: Text('Удалить')),
-        ],
-      ),
-    ];
+
 
     if (widget.embedded) {
       return Column(children: [

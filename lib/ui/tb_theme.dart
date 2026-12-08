@@ -25,15 +25,15 @@ class Tb {
   static const dText = Color(0xFFFBFBFE);
   static const dMuted = Color(0xFFBFBFC9);
 
-  static bool dark(BuildContext c) => Theme.of(c).brightness == Brightness.dark;
-  static Color bg(BuildContext c) => dark(c) ? dBg : lBg;
-  static Color surface(BuildContext c) => dark(c) ? dSurface : lSurface;
-  static Color pane(BuildContext c) => dark(c) ? dPane : lPane;
-  static Color rail(BuildContext c) => dark(c) ? dRail : lRail;
-  static Color border(BuildContext c) => dark(c) ? dBorder : lBorder;
-  static Color text(BuildContext c) => dark(c) ? dText : lText;
-  static Color muted(BuildContext c) => dark(c) ? dMuted : lMuted;
-  static Color accent(BuildContext c) => dark(c) ? blueLight : blue;
+  static bool isDark(BuildContext c) => Theme.of(c).brightness == Brightness.dark;
+  static Color bg(BuildContext c) => isDark(c) ? dBg : lBg;
+  static Color surface(BuildContext c) => isDark(c) ? dSurface : lSurface;
+  static Color pane(BuildContext c) => isDark(c) ? dPane : lPane;
+  static Color rail(BuildContext c) => isDark(c) ? dRail : lRail;
+  static Color border(BuildContext c) => isDark(c) ? dBorder : lBorder;
+  static Color text(BuildContext c) => isDark(c) ? dText : lText;
+  static Color muted(BuildContext c) => isDark(c) ? dMuted : lMuted;
+  static Color accent(BuildContext c) => isDark(c) ? blueLight : blue;
 
   static ThemeData light() => _build(Brightness.light);
   static ThemeData dark() => _build(Brightness.dark);
