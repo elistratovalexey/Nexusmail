@@ -29,7 +29,12 @@ class MailHub {
         if (s != null && s != primary) await s.disconnect();
       }
     }
+    // по одному подключению на email
+    final uniq = <String, NexusMailAccount>{};
     for (final a in accounts) {
+      uniq.putIfAbsent(a.email.trim().toLowerCase(), () => a);
+    }
+    for (final a in uniq.values) {
       if (a.needsPassword) continue;
       if (a.id == currentId && primary != null && primary.isConnected) {
         fallback = primary;

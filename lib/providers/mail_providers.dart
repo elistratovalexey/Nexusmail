@@ -3,6 +3,7 @@ import 'package:enough_mail/enough_mail.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import '../services/mail_service.dart';
 import '../services/mail_hub.dart';
+import '../services/dedupe.dart';
 import '../services/storage_service.dart';
 import '../services/prefs_service.dart';
 import '../services/contacts_store.dart';
@@ -178,13 +179,15 @@ class MessagesNotifier extends StateNotifier<MessagesState> {
       });
     }
     _lastFull = full;
-    return out;
+    return dedupeMessages(out);
   }
 
   bool _lastFull = false;
+  bool _fetching = false;
 
   Future<void> loadInitial() async {
-    if (!mounted) return;
+    if (!mounted || _fetching) return;
+    _fetching = true;
     final cached = await PrefsService.loadCache(_cacheAccount, _path ?? 'INBOX');
     if (!mounted) return;
     state = state.copyWith(loading: true, clearError: true, newCount: 0, cached: cached);
@@ -193,12 +196,13 @@ class MessagesNotifier extends StateNotifier<MessagesState> {
       final list = await _fetch(1);
       if (!mounted) return;
       state = state.copyWith(
-          items: list, cached: const [], page: 1, hasMore: _lastFull, loading: false);
+          items: dedupeMessages(list), cached: const [], page: 1, hasMore: _lastFull, loading: false);
       _persist(list);
     } catch (e) {
       if (!mounted) return;
       state = state.copyWith(loading: false, error: '$e', cached: cached, hasMore: false);
     }
+    _fetching = false;
   }
 
   Future<void> loadMore() async {
@@ -211,7 +215,7 @@ class MessagesNotifier extends StateNotifier<MessagesState> {
       if (!mounted) return;
       final known = state.items.map(msgKey).toSet();
       final fresh = list.where((m) => !known.contains(msgKey(m))).toList();
-      final merged = [...state.items, ...fresh];
+      final merged = dedupeMessages([...state.items, ...fresh]);
       if (_unified) {
         merged.sort((a, b) {
           final da = dateOf(a);
@@ -254,7 +258,7 @@ class MessagesNotifier extends StateNotifier<MessagesState> {
       }
       final fresh = list.where((m) => !byKey.containsKey(msgKey(m))).toList();
       if (fresh.isEmpty && !flagsChanged) return;
-      final merged = [...fresh, ...state.items];
+      final merged = dedupeMessages([...fresh, ...state.items]);
       if (_unified) {
         merged.sort((a, b) {
           final da = dateOf(a);
@@ -417,7 +421,17 @@ final threadsProvider = Provider<List<MailThread>>((ref) {
 });
 
 class AccountsNotifier extends StateNotifier<List<NexusMailAccount>> {
-  AccountsNotifier([List<NexusMailAccount>? initial]) : super(initial ?? []);
+  AccountsNotifier([List<NexusMailAccount>? initial]) : super(_uniq(initial ?? const []));
+
+  static List<NexusMailAccount> _uniq(List<NexusMailAccount> list) {
+    final by = <String, NexusMailAccount>{};
+    for (final a in list) {
+      final k = a.email.trim().toLowerCase();
+      final old = by[k];
+      by[k] = (old == null || old.needsPassword) ? a : old;
+    }
+    return by.values.toList();
+  }
 
   void addAccount(NexusMailAccount a) {
     state = [...state, a];
@@ -449,7 +463,7 @@ class AccountsNotifier extends StateNotifier<List<NexusMailAccount>> {
       byEmail[key] = local == null ? c : c.copyWith(id: local.id, password: local.password);
       changed++;
     }
-    state = byEmail.values.toList();
+    state = _uniq(byEmail.values.toList());
     StorageService.saveAccounts(state);
     ContactsStore.syncAccounts(state);
     return changed;
