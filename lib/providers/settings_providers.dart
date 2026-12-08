@@ -23,6 +23,7 @@ class AppSettings {
   final bool purgeCacheOnDelete;
   final bool notifyNewMail;
   final bool renderHtml;
+  final String layoutMode;
 
   const AppSettings({
     this.themeMode = ThemeMode.system,
@@ -45,6 +46,7 @@ class AppSettings {
     this.purgeCacheOnDelete = true,
     this.notifyNewMail = true,
     this.renderHtml = true,
+    this.layoutMode = 'wide',
   });
 
   AppSettings copyWith({
@@ -68,6 +70,7 @@ class AppSettings {
     bool? purgeCacheOnDelete,
     bool? notifyNewMail,
     bool? renderHtml,
+    String? layoutMode,
   }) =>
       AppSettings(
         themeMode: themeMode ?? this.themeMode,
@@ -90,6 +93,7 @@ class AppSettings {
         purgeCacheOnDelete: purgeCacheOnDelete ?? this.purgeCacheOnDelete,
         notifyNewMail: notifyNewMail ?? this.notifyNewMail,
         renderHtml: renderHtml ?? this.renderHtml,
+        layoutMode: layoutMode ?? this.layoutMode,
       );
 
   Map<String, dynamic> toJson() => {
@@ -113,6 +117,7 @@ class AppSettings {
         'purgeCacheOnDelete': purgeCacheOnDelete,
         'notifyNewMail': notifyNewMail,
         'renderHtml': renderHtml,
+        'layoutMode': layoutMode,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> j) {
@@ -142,6 +147,7 @@ class AppSettings {
       purgeCacheOnDelete: (j['purgeCacheOnDelete'] as bool?) ?? true,
       notifyNewMail: (j['notifyNewMail'] as bool?) ?? true,
       renderHtml: (j['renderHtml'] as bool?) ?? true,
+      layoutMode: (j['layoutMode'] ?? 'wide') as String,
     );
   }
 }

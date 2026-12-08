@@ -6,6 +6,7 @@ import '../models/account.dart';
 import '../providers/mail_providers.dart';
 import '../providers/settings_providers.dart';
 import '../providers/tabs_providers.dart';
+import '../providers/ui_providers.dart';
 import '../services/mail_hub.dart';
 import '../services/mail_dates.dart';
 import '../services/rules_engine.dart';
@@ -112,6 +113,96 @@ List<_Row> buildRows(List<MimeMessage> list, bool grouped) {
   return out;
 }
 
+
+MimeMessage? currentMessage(WidgetRef ref) {
+  final id = ref.read(activeTabProvider);
+  for (final t in ref.read(tabsProvider)) {
+    if (t.id == id && t.message != null) return t.message;
+  }
+  return ref.read(selectedMessageProvider);
+}
+
+Future<String> quoteFor(WidgetRef ref, MimeMessage m) async {
+  try {
+    final st = await ref.read(hubProvider).openMessage(m);
+    final body = st.plain.isNotEmpty ? st.plain : (st.html ?? '');
+    final lines = body.split('\n').map((l) => '> $l').join('\n');
+    return '${st.date} ${st.fromName} <${st.fromEmail}>:\n$lines';
+  } catch (_) {
+    return '';
+  }
+}
+
+Future<void> replyTo(BuildContext context, WidgetRef ref, MimeMessage m, {bool all = false, bool forward = false}) async {
+  final q = await quoteFor(ref, m);
+  if (!context.mounted) return;
+  Navigator.push(context, MaterialPageRoute(builder: (_) => ComposeScreen(
+    original: m, quotedText: q, isForward: forward, initialReplyAll: all)));
+}
+
+Future<void> moveToKind(WidgetRef ref, List<MimeMessage> msgs, String kind) async {
+  final folders = ref.read(foldersProvider).asData?.value ?? const <Mailbox>[];
+  Mailbox? target;
+  for (final f in folders) {
+    final l = f.path.toLowerCase();
+    if (kind == 'arch' && l.contains('arch')) { target = f; break; }
+    if (kind == 'junk' && (l.contains('junk') || l.contains('spam') || l.contains('спам'))) { target = f; break; }
+  }
+  if (target == null) return;
+  final keys = msgs.map(msgKey).toSet();
+  try {
+    await ref.read(hubProvider).moveBulk(msgs, target, folderPath: ref.read(selectedFolderPathProvider));
+    ref.read(messagesProvider.notifier).removeItems(keys);
+    for (final k in keys) { ref.read(tabsProvider.notifier).close('msg-$k'); }
+    ref.read(selectedMessageProvider.notifier).state = null;
+  } catch (_) {}
+}
+
+void stepMessage(WidgetRef ref, int delta) {
+  final list = ref.read(visibleMessagesProvider);
+  if (list.isEmpty) return;
+  final cur = currentMessage(ref);
+  var i = cur == null ? -1 : list.indexWhere((e) => msgKey(e) == msgKey(cur));
+  i = (i + delta).clamp(0, list.length - 1);
+  final m = list[i];
+  final folder = ref.read(selectedFolderPathProvider);
+  ref.read(selectedMessageProvider.notifier).state = m;
+  ref.read(tabsProvider.notifier).openMessage(m, folder);
+  ref.read(activeTabProvider.notifier).state = 'msg-${msgKey(m)}';
+  if (!m.isSeen) ref.read(messagesProvider.notifier).markSeenBulk({msgKey(m)}, true);
+}
+
+Map<ShortcutActivator, VoidCallback> globalKeys(BuildContext context, WidgetRef ref) {
+  void open(Widget w) => Navigator.push(context, MaterialPageRoute(builder: (_) => w));
+  return <ShortcutActivator, VoidCallback>{
+    LogicalKeySet(LogicalKeyboardKey.control, LogicalKeyboardKey.keyN): () => open(const ComposeScreen()),
+    LogicalKeySet(LogicalKeyboardKey.control, LogicalKeyboardKey.keyR): () {
+      final m = currentMessage(ref); if (m != null) replyTo(context, ref, m);
+    },
+    LogicalKeySet(LogicalKeyboardKey.control, LogicalKeyboardKey.shift, LogicalKeyboardKey.keyR): () {
+      final m = currentMessage(ref); if (m != null) replyTo(context, ref, m, all: true);
+    },
+    LogicalKeySet(LogicalKeyboardKey.control, LogicalKeyboardKey.keyL): () {
+      final m = currentMessage(ref); if (m != null) replyTo(context, ref, m, forward: true);
+    },
+    LogicalKeySet(LogicalKeyboardKey.control, LogicalKeyboardKey.keyW): () {
+      final id = ref.read(activeTabProvider);
+      if (id != mailTabId) {
+        ref.read(tabsProvider.notifier).close(id);
+        ref.read(activeTabProvider.notifier).state = mailTabId;
+      }
+    },
+    LogicalKeySet(LogicalKeyboardKey.control, LogicalKeyboardKey.tab): () {
+      final tabs = ref.read(tabsProvider);
+      final i = tabs.indexWhere((t) => t.id == ref.read(activeTabProvider));
+      if (tabs.isNotEmpty) ref.read(activeTabProvider.notifier).state = tabs[(i + 1) % tabs.length].id;
+    },
+    LogicalKeySet(LogicalKeyboardKey.control, LogicalKeyboardKey.shift, LogicalKeyboardKey.keyK): () =>
+        ref.read(filterFocusProvider).requestFocus(),
+    const SingleActivator(LogicalKeyboardKey.f5): () => ref.read(messagesProvider.notifier).refresh(),
+  };
+}
+
 class AdaptiveMailList extends ConsumerWidget {
   const AdaptiveMailList({super.key});
 
@@ -119,6 +210,7 @@ class AdaptiveMailList extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final accounts = ref.watch(accountsProvider);
     final wide = MediaQuery.of(context).size.width >= 1000;
+    final layout = ref.watch(settingsProvider.select((e) => e.layoutMode));
     final unified = ref.watch(unifiedProvider);
     final path = ref.watch(selectedFolderPathProvider);
     final title = unified ? 'Все входящие' : (path == null ? 'Входящие' : folderLabel(path));
@@ -151,7 +243,7 @@ class AdaptiveMailList extends ConsumerWidget {
     }
 
     if (wide) {
-      return Scaffold(
+      final shell = Scaffold(
         backgroundColor: Tb.bg(context),
         body: Row(children: [
           const _SpacesRail(),
@@ -164,13 +256,29 @@ class AdaptiveMailList extends ConsumerWidget {
                 child: LayoutBuilder(builder: (ctx, c) {
                   final folderW = c.maxWidth < 1300 ? 220.0 : 260.0;
                   final listW = (c.maxWidth * 0.36).clamp(330.0, 560.0).toDouble();
-                  return Row(children: [
-                    SizedBox(width: folderW, child: const ClipRect(child: _FolderPane())),
-                    VerticalDivider(width: 1, color: Tb.border(context)),
-                    SizedBox(width: listW, child: ClipRect(child: const _MessageList())),
-                    VerticalDivider(width: 1, color: Tb.border(context)),
-                    Expanded(child: ClipRect(child: reader)),
-                  ]);
+                  return () {
+                      final pane = SizedBox(width: folderW, child: const ClipRect(child: _FolderPane()));
+                      final sep = VerticalDivider(width: 1, color: Tb.border(context));
+                      if (layout == 'classic') {
+                        return Row(children: [
+                          pane, sep,
+                          Expanded(child: Column(children: [
+                            Expanded(flex: 5, child: ClipRect(child: const _MessageList())),
+                            Divider(height: 1, color: Tb.border(context)),
+                            Expanded(flex: 6, child: ClipRect(child: reader)),
+                          ])),
+                        ]);
+                      }
+                      if (layout == 'list') {
+                        return Row(children: [pane, sep, Expanded(child: ClipRect(child: const _MessageList()))]);
+                      }
+                      return Row(children: [
+                        pane, sep,
+                        SizedBox(width: listW, child: ClipRect(child: const _MessageList())),
+                        VerticalDivider(width: 1, color: Tb.border(context)),
+                        Expanded(child: ClipRect(child: reader)),
+                      ]);
+                    }());
                 }),
               ),
               Divider(height: 1, color: Tb.border(context)),
@@ -184,68 +292,12 @@ class AdaptiveMailList extends ConsumerWidget {
           label: const Text('Написать'),
         ),
       );
+      return CallbackShortcuts(
+        bindings: globalKeys(context, ref),
+        child: Focus(autofocus: true, child: shell),
+      );
     }
-
-    return Scaffold(
-      backgroundColor: Tb.bg(context),
-      appBar: AppBar(
-        title: Text(title),
-        actions: [
-          IconButton(
-            tooltip: 'Поиск',
-            icon: const Icon(Icons.search),
-            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SearchScreen())),
-          ),
-          IconButton(
-            tooltip: 'Написать',
-            icon: const Icon(Icons.edit_outlined),
-            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ComposeScreen())),
-          ),
-        ],
-      ),
-      drawer: Drawer(backgroundColor: Tb.pane(context), child: const _FolderPane()),
-      body: const _MessageList(),
-      bottomNavigationBar: const _StatusBar(),
-    );
-  }
-}
-
-class _WelcomeScreen extends ConsumerWidget {
-  const _WelcomeScreen();
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final v = ref.watch(appVersionProvider).asData?.value ?? '';
-    return Scaffold(
-      backgroundColor: Tb.bg(context),
-      body: Center(
-        child: Container(
-          width: 460,
-          padding: const EdgeInsets.all(28),
-          decoration: BoxDecoration(
-            color: Tb.surface(context),
-            border: Border.all(color: Tb.border(context)),
-            borderRadius: BorderRadius.circular(6),
-          ),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Container(
-              width: 64, height: 64,
-              decoration: BoxDecoration(color: Tb.accent(context), borderRadius: BorderRadius.circular(8)),
-              child: const Icon(Icons.mail_outline, color: Colors.white, size: 34),
-            ),
-            const SizedBox(height: 18),
-            Text('NexusMail $v', style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 8),
-            Text('Подключите почтовый ящик, чтобы начать работу',
-                textAlign: TextAlign.center, style: TextStyle(color: Tb.muted(context))),
-            const SizedBox(height: 20),
-            FilledButton.icon(
-              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AddAccountScreen())),
-              icon: const Icon(Icons.add),
-              label: const Text('Добавить аккаунт'),
-            ),
-          ]),
-        ),
-      ),
+),
     );
   }
 }
@@ -392,6 +444,20 @@ class _TabStrip extends ConsumerWidget {
               );
             }).toList(),
           ),
+        ),
+        PopupMenuButton<String>(
+          tooltip: 'Раскладка',
+          icon: const Icon(Icons.view_quilt_outlined, size: 17),
+          color: Tb.surface(context),
+          onSelected: (v) {
+            final n = ref.read(settingsProvider.notifier);
+            n.update(ref.read(settingsProvider).copyWith(layoutMode: v));
+          },
+          itemBuilder: (ctx) => const [
+            PopupMenuItem(value: 'wide', child: Text('Широкая: список и письмо рядом')),
+            PopupMenuItem(value: 'classic', child: Text('Классическая: письмо под списком')),
+            PopupMenuItem(value: 'list', child: Text('Только список')),
+          ],
         ),
         IconButton(
           tooltip: 'Обновить',
@@ -787,10 +853,65 @@ class _MessageListState extends ConsumerState<_MessageList> {
     }, () => ref.read(hubProvider).moveBulk(msgs, target, folderPath: folder), 'Перемещено: ${msgs.length}');
   }
 
+
+  Future<void> _archive(List<MimeMessage> m) => moveToKind(ref, m, 'arch');
+  Future<void> _junk(List<MimeMessage> m) => moveToKind(ref, m, 'junk');
+
+  Future<void> _contextMenu(MimeMessage m, Offset pos) async {
+    final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
+    final v = await showMenu<String>(
+      context: context,
+      color: Tb.surface(context),
+      position: RelativeRect.fromLTRB(pos.dx, pos.dy, overlay.size.width - pos.dx, overlay.size.height - pos.dy),
+      items: [
+        const PopupMenuItem(value: 'reply', child: Text('Ответить')),
+        const PopupMenuItem(value: 'replyAll', child: Text('Ответить всем')),
+        const PopupMenuItem(value: 'forward', child: Text('Переслать')),
+        const PopupMenuDivider(),
+        PopupMenuItem(value: 'seen', child: Text(m.isSeen ? 'Отметить непрочитанным' : 'Отметить прочитанным')),
+        PopupMenuItem(value: 'star', child: Text(m.isFlagged ? 'Снять звезду' : 'Пометить звездой')),
+        const PopupMenuItem(value: 'arch', child: Text('Архивировать')),
+        const PopupMenuItem(value: 'junk', child: Text('Спам')),
+        const PopupMenuItem(value: 'move', child: Text('Переместить в папку…')),
+        const PopupMenuDivider(),
+        const PopupMenuItem(value: 'tab', child: Text('Открыть во вкладке')),
+        const PopupMenuItem(value: 'del', child: Text('Удалить')),
+      ],
+    );
+    if (v == null) return;
+    switch (v) {
+      case 'reply': await replyTo(context, ref, m); break;
+      case 'replyAll': await replyTo(context, ref, m, all: true); break;
+      case 'forward': await replyTo(context, ref, m, forward: true); break;
+      case 'seen': await _seen([m], !m.isSeen); break;
+      case 'star': await _flag([m], !m.isFlagged); break;
+      case 'arch': await _archive([m]); break;
+      case 'junk': await _junk([m]); break;
+      case 'move': await _move([m]); break;
+      case 'tab': _openMessage(m, ref.read(selectedFolderPathProvider)); break;
+      case 'del': await _delete([m]); break;
+    }
+  }
+
+  Map<ShortcutActivator, VoidCallback> _listKeys() {
+    MimeMessage? cur() => currentMessage(ref);
+    return <ShortcutActivator, VoidCallback>{
+      const SingleActivator(LogicalKeyboardKey.delete): () { final m = cur(); if (m != null) _delete([m]); },
+      const SingleActivator(LogicalKeyboardKey.keyM): () { final m = cur(); if (m != null) _seen([m], !m.isSeen); },
+      const SingleActivator(LogicalKeyboardKey.keyS): () { final m = cur(); if (m != null) _flag([m], !m.isFlagged); },
+      const SingleActivator(LogicalKeyboardKey.keyA): () { final m = cur(); if (m != null) _archive([m]); },
+      const SingleActivator(LogicalKeyboardKey.keyJ): () { final m = cur(); if (m != null) _junk([m]); },
+      const SingleActivator(LogicalKeyboardKey.keyF): () => stepMessage(ref, 1),
+      const SingleActivator(LogicalKeyboardKey.keyB): () => stepMessage(ref, -1),
+      const SingleActivator(LogicalKeyboardKey.escape): () => _exitSelection(ref),
+    };
+  }
+
   void _openMessage(MimeMessage m, String? folder) {
     if (!m.isSeen) ref.read(messagesProvider.notifier).markSeenBulk({msgKey(m)}, true);
     final wide = MediaQuery.of(context).size.width >= 1000;
     if (wide) {
+      ref.read(listFocusProvider).requestFocus();
       ref.read(selectedMessageProvider.notifier).state = m;
       ref.read(tabsProvider.notifier).openMessage(m, folder);
       ref.read(activeTabProvider.notifier).state = 'msg-${msgKey(m)}';
@@ -864,6 +985,7 @@ class _MessageListState extends ConsumerState<_MessageList> {
       return InkWell(
         onTap: () => selection ? _toggle(m) : _openMessage(m, folder),
         onLongPress: () => _toggle(m),
+        onSecondaryTapDown: (d) => _contextMenu(m, d.globalPosition),
         child: Container(
           margin: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
           padding: const EdgeInsets.fromLTRB(8, 7, 6, 7),
@@ -1104,6 +1226,7 @@ class _MessageListState extends ConsumerState<_MessageList> {
           color: Tb.pane(context),
           child: Column(children: [
             TextField(
+              focusNode: ref.watch(filterFocusProvider),
               decoration: const InputDecoration(hintText: 'Фильтровать эти сообщения', prefixIcon: Icon(Icons.filter_alt_outlined, size: 16), prefixIconConstraints: BoxConstraints(minWidth: 30, minHeight: 24)),
               onChanged: (v) => ref.read(searchQueryProvider.notifier).state = v,
             ),
@@ -1150,7 +1273,12 @@ class _MessageListState extends ConsumerState<_MessageList> {
               InkWell(onTap: notifier.clearNew, child: const Icon(Icons.close, size: 14)),
             ]),
           ),
-        Expanded(child: Scrollbar(child: body)),
+        Expanded(
+          child: CallbackShortcuts(
+            bindings: _listKeys(),
+            child: Focus(focusNode: ref.watch(listFocusProvider), child: Scrollbar(child: body)),
+          ),
+        ),
       ]),
     );
   }
