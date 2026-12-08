@@ -12,6 +12,7 @@ import 'ui/tb_theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
   ErrorWidget.builder = (FlutterErrorDetails details) {
     return Directionality(
       textDirection: TextDirection.ltr,
@@ -21,7 +22,7 @@ Future<void> main() async {
         alignment: Alignment.topLeft,
         child: SingleChildScrollView(
           child: Text(
-            'Ошибка отрисовки:\n\${details.exceptionAsString()}',
+            'Ошибка отрисовки:\n${details.exceptionAsString()}',
             style: const TextStyle(
               color: Color(0xFFFFB4AB),
               fontSize: 12,
@@ -37,16 +38,20 @@ Future<void> main() async {
   final accounts = await StorageService.loadAccounts();
   final settings = AppSettings.fromJson(await PrefsService.loadSettings());
   await ContactsStore.syncAccounts(accounts);
+
   final service = MailService();
   NexusMailAccount? current;
-  if (accounts.isNotEmpty) {
+  for (final a in accounts) {
+    if (a.needsPassword) continue;
     try {
-      await service.connect(accounts.first);
-      current = accounts.first;
+      await service.connect(a);
+      current = a;
+      break;
     } catch (_) {
-      current = null;
+      continue;
     }
   }
+
   runApp(ProviderScope(
     overrides: [
       mailServiceProvider.overrideWithValue(service),
@@ -64,13 +69,11 @@ class NexusMailApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final mode = ref.watch(settingsProvider.select((s) => s.themeMode));
-    final seed = Color(ref.watch(settingsProvider.select((s) => s.accentSeed)));
     return MaterialApp(
       title: 'NexusMail',
       debugShowCheckedModeBanner: false,
       theme: Tb.light(),
-        darkTheme: Tb.dark(),
-      ),
+      darkTheme: Tb.dark(),
       themeMode: mode,
       home: const AdaptiveMailList(),
     );

@@ -343,7 +343,7 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
                   radius: 15,
                   backgroundColor: Tb.accent(context),
                   child: Text(
-                      (s.fromName.isNotEmpty ? s.fromName : s.fromEmail).characters.first.toUpperCase(),
+                      (s.fromName.isNotEmpty ? s.fromName : (s.fromEmail.isNotEmpty ? s.fromEmail : '?')).substring(0, 1).toUpperCase(),
                       style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold)),
                 ),
                 const SizedBox(width: 9),
