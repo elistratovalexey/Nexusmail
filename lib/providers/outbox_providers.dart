@@ -24,6 +24,7 @@ class OutboxNotifier extends StateNotifier<List<OutboxItem>> {
     required String body,
     List<OutgoingAttachment> attachments = const [],
     String? inReplyTo,
+    DateTime? sendAfter,
   }) async {
     await OutboxStore.add(
       accountId: accountId,
@@ -35,12 +36,23 @@ class OutboxNotifier extends StateNotifier<List<OutboxItem>> {
       body: body,
       attachments: attachments,
       inReplyTo: inReplyTo,
+      sendAfter: sendAfter,
     );
     await reload();
   }
 
   Future<void> remove(String id) async {
     await OutboxStore.remove(id);
+    await reload();
+  }
+
+  Future<void> sendNow(String id) async {
+    for (final it in state) {
+      if (it.id == id) {
+        await OutboxStore.update(it.copyWith(clearSchedule: true));
+        break;
+      }
+    }
     await reload();
   }
 
@@ -51,6 +63,7 @@ class OutboxNotifier extends StateNotifier<List<OutboxItem>> {
     var sent = 0;
     for (final it in List<OutboxItem>.from(state)) {
       if (acc != null && it.accountId != acc) continue;
+      if (it.sendAfter != null && it.sendAfter!.isAfter(DateTime.now())) continue;
       try {
         await service.sendQueued(it);
         await OutboxStore.remove(it.id);

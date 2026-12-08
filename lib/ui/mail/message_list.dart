@@ -7,6 +7,7 @@ import '../../providers/mail_providers.dart';
 import '../../providers/settings_providers.dart';
 import '../../providers/ui_providers.dart';
 import '../../providers/outbox_providers.dart';
+import '../../providers/snooze_providers.dart';
 import '../../services/mail_hub.dart';
 import '../../services/mail_dates.dart';
 import '../../services/rules_engine.dart';
@@ -16,6 +17,7 @@ import '../components/folder_labels.dart';
 import '../components/ui_helpers.dart';
 import '../components/mail_rows.dart';
 import 'mail_hotkeys.dart';
+import 'snooze_actions.dart';
 import '../screens/compose_screen.dart';
 import '../screens/message_view_screen.dart';
 import '../screens/thread_screen.dart';
@@ -56,6 +58,11 @@ class MessageListState extends ConsumerState<MessageList> {
       final isInbox = folder == null || folder.toUpperCase() == 'INBOX';
       final notifier = ref.read(messagesProvider.notifier);
       final before = ref.read(messagesProvider).items.map(msgKey).toSet();
+      final due = await ref.read(snoozeProvider.notifier).collectDue();
+      if (due.isNotEmpty && mounted) {
+        toast(context, 'Вернулись отложенные: ${due.length}');
+        ref.read(messagesProvider.notifier).refresh();
+      }
       final beforeNew = ref.read(messagesProvider).newCount;
       await notifier.checkForNew();
       final afterNew = ref.read(messagesProvider).newCount;
@@ -206,7 +213,7 @@ Future<void> _delete(List<MimeMessage> msgs, {bool confirm = false}) async {
         const PopupMenuItem(value: 'junk', child: Text('Спам')),
         const PopupMenuItem(value: 'move', child: Text('Переместить в папку…')),
         const PopupMenuDivider(),
-        const PopupMenuItem(value: 'tab', child: Text('Открыть во вкладке')),
+        const PopupMenuItem(value: 'snooze', child: Text('Отложить…')),
         const PopupMenuItem(value: 'del', child: Text('Удалить')),
       ],
     );
@@ -220,7 +227,7 @@ Future<void> _delete(List<MimeMessage> msgs, {bool confirm = false}) async {
       case 'arch': await _archive([m]); break;
       case 'junk': await _junk([m]); break;
       case 'move': await _move([m]); break;
-      case 'tab': _openMessage(m, ref.read(selectedFolderPathProvider)); break;
+      case 'snooze': await snoozeMessage(context, ref, m, folder: ref.read(selectedFolderPathProvider)); break;
       case 'del': await _delete([m]); break;
     }
   }

@@ -43,6 +43,7 @@ class StoredMessage {
   final String plain;
   final List<StoredAttachment> attachments;
   final DateTime savedAt;
+  final String unsubscribe;
 
   const StoredMessage({
     required this.id,
@@ -56,6 +57,7 @@ class StoredMessage {
     required this.plain,
     required this.attachments,
     required this.savedAt,
+    this.unsubscribe = '',
   });
 
   Map<String, dynamic> toJson() => {
@@ -70,6 +72,7 @@ class StoredMessage {
         'plain': plain,
         'attachments': attachments.map((a) => a.toJson()).toList(),
         'savedAt': savedAt.toIso8601String(),
+        'unsubscribe': unsubscribe,
       };
 
   factory StoredMessage.fromJson(Map<String, dynamic> j) => StoredMessage(
@@ -86,6 +89,7 @@ class StoredMessage {
             .map((e) => StoredAttachment.fromJson(Map<String, dynamic>.from(e as Map)))
             .toList(),
         savedAt: DateTime.tryParse((j['savedAt'] ?? '') as String) ?? DateTime.now(),
+        unsubscribe: (j['unsubscribe'] ?? '') as String,
       );
 }
 
@@ -195,6 +199,7 @@ class MessageStore {
       plain: msg.decodeTextPlainPart() ?? '',
       attachments: atts,
       savedAt: DateTime.now(),
+      unsubscribe: msg.getHeaderValue('list-unsubscribe') ?? '',
     );
     await File('${d.path}${sep}body.json').writeAsString(jsonEncode(stored.toJson()), flush: true);
     return stored;

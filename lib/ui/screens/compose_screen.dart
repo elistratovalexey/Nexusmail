@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../services/draft_autosave.dart';
+import '../../services/mail_dates.dart';
 import '../components/recipient_field.dart';
 import 'package:file_selector/file_selector.dart';
 import '../../services/mime_builder.dart';
@@ -111,6 +112,32 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
 
   bool get _isReply => widget.original != null && !widget.isForward && widget.draft == null;
 
+  Future<void> _sendLater() async {
+    final now = DateTime.now();
+    final d = await showDatePicker(context: context, initialDate: now.add(const Duration(days: 1)),
+        firstDate: now, lastDate: now.add(const Duration(days: 365)));
+    if (d == null || !mounted) return;
+    final t = await showTimePicker(context: context, initialTime: const TimeOfDay(hour: 9, minute: 0));
+    if (!mounted) return;
+    final when = DateTime(d.year, d.month, d.day, t?.hour ?? 9, t?.minute ?? 0);
+    final acc = ref.read(currentAccountProvider);
+    if (acc == null) { _toast('Нет активного аккаунта'); return; }
+    final quoted = widget.quotedText ?? '';
+    await ref.read(outboxProvider.notifier).add(
+      accountId: acc.id,
+      from: MailAddress(acc.name, acc.email),
+      to: _to.text, cc: _cc.text, bcc: _bcc.text,
+      subject: _subject.text,
+      body: quoted.isEmpty ? _body.text : '${_body.text}\n\n$quoted',
+      attachments: _files,
+      sendAfter: when,
+    );
+    await DraftAutosave.clear();
+    if (!mounted) return;
+    _toast('Запланировано на ${MailDates.full(when)}');
+    Navigator.pop(context);
+  }
+
   Future<void> _pickTemplate() async {
     final list = ref.read(templatesProvider);
     if (list.isEmpty) {
@@ -157,6 +184,26 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
     for (final x in picked) {
       final len = await x.length();
       add.add(OutgoingAttachment(path: x.path, name: x.name, size: len));
+    }
+    final danger = add.where((f) => RegExp(r'\.(exe|scr|bat|cmd|js|vbs|com|pif|jar)\$', caseSensitive: false).hasMatch(f.name)).toList();
+    final total = add.fold<int>(0, (a, b) => a + b.size);
+    if (danger.isNotEmpty && mounted) {
+      final go = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Опасное вложение'),
+          content: Text('Файлы этого типа часто блокируются почтой: ${danger.map((e) => e.name).join(', ')}'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Убрать')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Всё равно прикрепить')),
+          ],
+        ),
+      );
+      if (go != true) return;
+    }
+    if (total > 20 * 1024 * 1024 && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Вложения больше 20 МБ — письмо может не дойти')));
     }
     if (mounted) setState(() => _files.addAll(add));
   }
@@ -333,6 +380,11 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
       appBar: AppBar(
         title: Text(_title),
         actions: [
+          IconButton(
+            tooltip: 'Отправить позже',
+            icon: const Icon(Icons.schedule_send_outlined),
+            onPressed: busy ? null : _sendLater,
+          ),
           IconButton(
             tooltip: 'Шаблоны',
             icon: const Icon(Icons.bolt_outlined),

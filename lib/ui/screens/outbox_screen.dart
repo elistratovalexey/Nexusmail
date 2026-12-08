@@ -88,10 +88,12 @@ class _OutboxScreenState extends ConsumerState<OutboxScreen> {
                     subtitle: Text(
                         '${it.to} · ${MailDates.full(d)} · ${_sz(it.size)}'
                         '${it.attempts > 0 ? " · попыток ${it.attempts}" : ""}'
+                        '${it.sendAfter == null ? "" : "\nЗапланировано: ${MailDates.full(it.sendAfter!)}"}'
                         '${it.lastError.isEmpty ? "" : "\n${it.lastError}"}'),
                     isThreeLine: it.lastError.isNotEmpty,
                     trailing: PopupMenuButton<String>(
                       onSelected: (v) async {
+                        if (v == 'now') { await ref.read(outboxProvider.notifier).sendNow(it.id); await _flush(); }
                         if (v == 'send') await _flush();
                         if (v == 'open') {
                           final err = await FileOpener.open(it.path);
@@ -103,7 +105,8 @@ class _OutboxScreenState extends ConsumerState<OutboxScreen> {
                         }
                       },
                       itemBuilder: (ctx) => const [
-                        PopupMenuItem(value: 'send', child: Text('Отправить сейчас')),
+                        PopupMenuItem(value: 'send', child: Text('Отправить все сейчас')),
+                        if (it.sendAfter != null) const PopupMenuItem(value: 'now', child: Text('Снять расписание и отправить')),
                         PopupMenuItem(value: 'open', child: Text('Открыть файл .eml')),
                         PopupMenuItem(value: 'del', child: Text('Удалить')),
                       ],

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:enough_mail/enough_mail.dart';
 import '../../models/account.dart';
 import '../../providers/mail_providers.dart';
+import '../../providers/snooze_providers.dart';
 import '../tb_theme.dart';
 import 'folder_labels.dart';
 import 'ui_helpers.dart';
@@ -242,6 +243,24 @@ class FolderPane extends ConsumerWidget {
             ]),
           ),
           Divider(height: 1, color: Tb.border(context)),
+          section('Умные папки'),
+          tile(Icons.mark_email_unread_outlined, 'Непрочитанные', ref.watch(unreadOnlyProvider), () {
+            ref.read(unifiedProvider.notifier).state = true;
+            ref.read(unreadOnlyProvider.notifier).state = !ref.read(unreadOnlyProvider);
+            ref.read(todayOnlyProvider.notifier).state = false;
+            closeDrawer();
+          }),
+          tile(Icons.star_outline, 'Со звездой', ref.watch(starredOnlyProvider), () {
+            ref.read(unifiedProvider.notifier).state = true;
+            ref.read(starredOnlyProvider.notifier).state = !ref.read(starredOnlyProvider);
+            closeDrawer();
+          }),
+          tile(Icons.today_outlined, 'Сегодня', ref.watch(todayOnlyProvider), () {
+            ref.read(unifiedProvider.notifier).state = true;
+            ref.read(todayOnlyProvider.notifier).state = !ref.read(todayOnlyProvider);
+            closeDrawer();
+          }),
+          Divider(height: 9, color: Tb.border(context)),
           section('Унифицированные папки'),
           tile(Icons.all_inbox, 'Все входящие', unified, () {
             ref.read(unifiedProvider.notifier).state = true;

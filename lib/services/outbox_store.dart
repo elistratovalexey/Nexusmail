@@ -14,6 +14,7 @@ class OutboxItem {
   final String lastError;
   final int size;
   final String path;
+  final DateTime? sendAfter;
 
   const OutboxItem({
     required this.id,
@@ -25,9 +26,10 @@ class OutboxItem {
     required this.lastError,
     required this.size,
     required this.path,
+    this.sendAfter,
   });
 
-  OutboxItem copyWith({int? attempts, String? lastError}) => OutboxItem(
+  OutboxItem copyWith({int? attempts, String? lastError, DateTime? sendAfter, bool clearSchedule = false}) => OutboxItem(
         id: id,
         accountId: accountId,
         subject: subject,
@@ -37,6 +39,7 @@ class OutboxItem {
         lastError: lastError ?? this.lastError,
         size: size,
         path: path,
+        sendAfter: clearSchedule ? null : (sendAfter ?? this.sendAfter),
       );
 
   Map<String, dynamic> toJson() => {
@@ -49,6 +52,7 @@ class OutboxItem {
         'lastError': lastError,
         'size': size,
         'path': path,
+        'sendAfter': sendAfter?.toIso8601String(),
       };
 
   factory OutboxItem.fromJson(Map<String, dynamic> j) => OutboxItem(
@@ -61,6 +65,7 @@ class OutboxItem {
         lastError: (j['lastError'] ?? '') as String,
         size: (j['size'] ?? 0) as int,
         path: (j['path'] ?? '') as String,
+        sendAfter: DateTime.tryParse((j['sendAfter'] ?? '') as String),
       );
 }
 
@@ -114,6 +119,7 @@ class OutboxStore {
     required String body,
     List<OutgoingAttachment> attachments = const [],
     String? inReplyTo,
+    DateTime? sendAfter,
   }) async {
     final id = DateTime.now().microsecondsSinceEpoch.toString();
     final r = await root();
@@ -141,6 +147,7 @@ class OutboxStore {
       lastError: '',
       size: await f.length(),
       path: f.path,
+      sendAfter: sendAfter,
     );
     await _writeMeta(item);
     return item;

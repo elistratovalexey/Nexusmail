@@ -4,8 +4,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:enough_mail/enough_mail.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../providers/mail_providers.dart';
 import '../../providers/settings_providers.dart';
+import '../../providers/rules_providers.dart';
+import '../../models/mail_rule.dart';
+import '../../models/contact.dart';
+import '../../providers/contacts_providers.dart';
 import '../../providers/templates_providers.dart';
 import '../../services/message_store.dart';
 import '../../services/mail_hub.dart';
@@ -14,6 +19,7 @@ import '../../services/html_sanitizer.dart';
 import '../../services/file_opener.dart';
 import '../../services/mail_dates.dart';
 import '../tb_theme.dart';
+import '../mail/snooze_actions.dart';
 import 'compose_screen.dart';
 import 'attachment_viewer_screen.dart';
 
@@ -245,6 +251,61 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
   }
 
 
+  Future<void> _unsubscribe() async {
+    final raw = _stored?.unsubscribe ?? '';
+    if (raw.isEmpty) { _toast('Письмо не содержит адреса отписки'); return; }
+    final mail = RegExp(r'<mailto:([^>]+)>', caseSensitive: false).firstMatch(raw);
+    final link = RegExp(r'<(https?://[^>]+)>', caseSensitive: false).firstMatch(raw);
+    if (mail != null) {
+      final addr = mail.group(1)!.split('?').first;
+      if (!mounted) return;
+      Navigator.push(context, MaterialPageRoute(builder: (_) => ComposeScreen(
+        initialTo: addr, initialBody: 'unsubscribe', quotedText: '')));
+      return;
+    }
+    if (link != null) {
+      await launchUrl(Uri.parse(link.group(1)!), mode: LaunchMode.externalApplication);
+      return;
+    }
+    _toast('Не удалось разобрать адрес отписки');
+  }
+
+  Future<void> _senderMenu() async {
+    final s = _stored;
+    if (s == null) return;
+    final v = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Padding(padding: const EdgeInsets.all(14), child: Text(s.fromEmail, style: const TextStyle(fontWeight: FontWeight.bold))),
+        ListTile(leading: const Icon(Icons.filter_alt_outlined), title: const Text('Все письма этого отправителя'),
+            onTap: () => Navigator.pop(ctx, 'filter')),
+        ListTile(leading: const Icon(Icons.person_add_alt), title: const Text('Добавить в адресную книгу'),
+            onTap: () => Navigator.pop(ctx, 'contact')),
+        ListTile(leading: const Icon(Icons.block), title: const Text('Правило: письма отправителя — в спам'),
+            onTap: () => Navigator.pop(ctx, 'block')),
+        const SizedBox(height: 8),
+      ])),
+    );
+    if (v == null || !mounted) return;
+    if (v == 'filter') {
+      ref.read(unifiedProvider.notifier).state = true;
+      ref.read(searchQueryProvider.notifier).state = s.fromEmail;
+      _toast('Показаны письма отправителя');
+    }
+    if (v == 'contact') {
+      await ref.read(contactsProvider.notifier).upsert(Contact(
+        id: 'c_${DateTime.now().microsecondsSinceEpoch}', name: s.fromName, email: s.fromEmail,
+        source: 'mail', updatedAt: DateTime.now()));
+      _toast('Контакт сохранён');
+    }
+    if (v == 'block') {
+      await ref.read(rulesProvider.notifier).upsert(MailRule(
+        id: 'r_${DateTime.now().microsecondsSinceEpoch}',
+        field: 'from', contains: s.fromEmail, action: 'delete'));
+      _toast('Правило создано: письма отправителя будут удаляться');
+    }
+  }
+
   Widget _tbAction(BuildContext context, IconData icon, String label, VoidCallback? onTap, {bool danger = false}) {
     final c = danger ? Tb.danger : Tb.text(context);
     return Padding(
@@ -350,9 +411,12 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
                 const SizedBox(width: 9),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(s.fromName.isEmpty ? s.fromEmail : s.fromName,
-                        maxLines: 1, overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                    InkWell(
+                      onTap: _senderMenu,
+                      child: Text(s.fromName.isEmpty ? s.fromEmail : s.fromName,
+                          maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                    ),
                     Text(s.fromEmail,
                         maxLines: 1, overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontSize: 11.5, color: Tb.muted(context))),
@@ -511,6 +575,9 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
           _tbAction(context, Icons.report_outlined, 'Спам', () => _toFolder('junk')),
           _tbAction(context, Icons.delete_outline, 'Удалить', _delete, danger: true),
           _tbAction(context, Icons.cloud_download_outlined, 'Обновить', () => _open(true)),
+          _tbAction(context, Icons.snooze, 'Отложить', () => snoozeMessage(context, ref, widget.message, folder: widget.folderPath)),
+          if ((_stored?.unsubscribe ?? '').isNotEmpty)
+            _tbAction(context, Icons.unsubscribe_outlined, 'Отписаться', _unsubscribe),
           PopupMenuButton<String>(
             tooltip: 'Ещё',
             color: Tb.surface(context),

@@ -12,6 +12,7 @@ import '../services/mail_dates.dart';
 import '../models/account.dart';
 import '../models/cached_mail.dart';
 import 'settings_providers.dart';
+import 'snooze_providers.dart';
 
 String msgKey(MimeMessage m) => '${accountOf(m) ?? '-'}|${m.uid ?? m.sequenceId ?? m.hashCode}';
 
@@ -334,6 +335,15 @@ final visibleMessagesProvider = Provider<List<MimeMessage>>((ref) {
 
   final hidden = ref.watch(hiddenKeysProvider);
   var list = hidden.isEmpty ? state.items : state.items.where((e) => !hidden.contains(msgKey(e))).toList();
+  final snoozed = ref.watch(snoozedKeysProvider);
+  if (snoozed.isNotEmpty) list = list.where((e) => !snoozed.contains(msgKey(e))).toList();
+  if (ref.watch(todayOnlyProvider)) {
+    final n = DateTime.now();
+    list = list.where((e) {
+      final d = dateOf(e);
+      return d != null && d.year == n.year && d.month == n.month && d.day == n.day;
+    }).toList();
+  }
   if (starredOnly) list = list.where((m) => m.isFlagged).toList();
   if (ref.watch(unreadOnlyProvider)) list = list.where((m) => !m.isSeen).toList();
   if (ref.watch(answeredOnlyProvider)) list = list.where((m) => m.isAnswered).toList();

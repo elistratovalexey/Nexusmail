@@ -4,6 +4,7 @@ import '../../providers/outbox_providers.dart';
 import '../tb_theme.dart';
 import '../screens/contacts_screen.dart';
 import '../screens/outbox_screen.dart';
+import '../screens/snoozed_screen.dart';
 import '../screens/search_screen.dart';
 import '../screens/rules_screen.dart';
 import '../screens/accounts_screen.dart';
@@ -65,6 +66,7 @@ class SpacesRail extends ConsumerWidget {
         }, active: true),
         item(Icons.contacts_outlined, 'Адресная книга', () => go(const ContactsScreen())),
         item(Icons.outbox_outlined, 'Исходящие', () => go(const OutboxScreen()), badge: outbox),
+        item(Icons.snooze, 'Отложенные', () => go(const SnoozedScreen())),
         item(Icons.search, 'Поиск по письмам', () => go(const SearchScreen())),
         item(Icons.rule_folder_outlined, 'Правила', () => go(const RulesScreen())),
         item(Icons.people_outline, 'Аккаунты', () => go(const AccountsScreen())),
