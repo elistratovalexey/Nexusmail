@@ -214,7 +214,9 @@ class AdaptiveMailList extends ConsumerWidget {
     final unified = ref.watch(unifiedProvider);
     final path = ref.watch(selectedFolderPathProvider);
     final title = unified ? 'Все входящие' : (path == null ? 'Входящие' : folderLabel(path));
-    ref.read(tabsProvider.notifier).renameMailTab(title);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ref.read(tabsProvider.notifier).renameMailTab(title);
+    });
 
     if (accounts.isEmpty) return const _WelcomeScreen();
 
@@ -256,29 +258,35 @@ class AdaptiveMailList extends ConsumerWidget {
                 child: LayoutBuilder(builder: (ctx, c) {
                   final folderW = c.maxWidth < 1300 ? 220.0 : 260.0;
                   final listW = (c.maxWidth * 0.36).clamp(330.0, 560.0).toDouble();
-                  return () {
-                      final pane = SizedBox(width: folderW, child: const ClipRect(child: _FolderPane()));
-                      final sep = VerticalDivider(width: 1, color: Tb.border(context));
-                      if (layout == 'classic') {
-                        return Row(children: [
-                          pane, sep,
-                          Expanded(child: Column(children: [
-                            Expanded(flex: 5, child: ClipRect(child: const _MessageList())),
-                            Divider(height: 1, color: Tb.border(context)),
-                            Expanded(flex: 6, child: ClipRect(child: reader)),
-                          ])),
-                        ]);
-                      }
-                      if (layout == 'list') {
-                        return Row(children: [pane, sep, Expanded(child: ClipRect(child: const _MessageList()))]);
-                      }
-                      return Row(children: [
-                        pane, sep,
-                        SizedBox(width: listW, child: ClipRect(child: const _MessageList())),
-                        VerticalDivider(width: 1, color: Tb.border(context)),
-                        Expanded(child: ClipRect(child: reader)),
-                      ]);
-                    }());
+                  final pane = SizedBox(width: folderW, child: const ClipRect(child: _FolderPane()));
+                  final sep = VerticalDivider(width: 1, color: Tb.border(context));
+                  if (layout == 'classic') {
+                    return Row(children: [
+                      pane,
+                      sep,
+                      Expanded(
+                        child: Column(children: [
+                          Expanded(flex: 5, child: ClipRect(child: const _MessageList())),
+                          Divider(height: 1, color: Tb.border(context)),
+                          Expanded(flex: 6, child: ClipRect(child: reader)),
+                        ]),
+                      ),
+                    ]);
+                  }
+                  if (layout == 'list') {
+                    return Row(children: [
+                      pane,
+                      sep,
+                      Expanded(child: ClipRect(child: const _MessageList())),
+                    ]);
+                  }
+                  return Row(children: [
+                    pane,
+                    sep,
+                    SizedBox(width: listW, child: ClipRect(child: const _MessageList())),
+                    VerticalDivider(width: 1, color: Tb.border(context)),
+                    Expanded(child: ClipRect(child: reader)),
+                  ]);
                 }),
               ),
               Divider(height: 1, color: Tb.border(context)),
@@ -297,7 +305,27 @@ class AdaptiveMailList extends ConsumerWidget {
         child: Focus(autofocus: true, child: shell),
       );
     }
-),
+
+    return Scaffold(
+      backgroundColor: Tb.bg(context),
+      appBar: AppBar(
+        title: Text(title),
+        actions: [
+          IconButton(
+            tooltip: 'Поиск',
+            icon: const Icon(Icons.search),
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SearchScreen())),
+          ),
+          IconButton(
+            tooltip: 'Написать',
+            icon: const Icon(Icons.edit_outlined),
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ComposeScreen())),
+          ),
+        ],
+      ),
+      drawer: Drawer(backgroundColor: Tb.pane(context), child: const _FolderPane()),
+      body: const _MessageList(),
+      bottomNavigationBar: const _StatusBar(),
     );
   }
 }
