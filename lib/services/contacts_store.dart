@@ -60,6 +60,33 @@ class ContactsStore {
     await save(list);
   }
 
+
+  static Future<int> addSeenBatch(List<List<String>> pairs) async {
+    if (pairs.isEmpty) return 0;
+    final list = await load();
+    final known = <String>{};
+    for (final c in list) {
+      known.add(_k(c.email));
+    }
+    var added = 0;
+    for (final pr in pairs) {
+      final name = pr.isNotEmpty ? pr[0] : '';
+      final email = pr.length > 1 ? pr[1].trim() : '';
+      if (email.isEmpty || known.contains(_k(email))) continue;
+      known.add(_k(email));
+      list.add(Contact(
+        id: 'm_${DateTime.now().microsecondsSinceEpoch}_$added',
+        name: name,
+        email: email,
+        source: 'mail',
+        updatedAt: DateTime.now(),
+      ));
+      added++;
+    }
+    if (added > 0) await save(list);
+    return added;
+  }
+
   static Future<void> remove(String id) async {
     final list = await load();
     list.removeWhere((e) => e.id == id);

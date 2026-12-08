@@ -20,7 +20,24 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+      - run: flutter pub get
+      - name: Статический аудит
+        run: python3 tools/audit.py
+      - name: Анализатор Dart
+        run: dart analyze lib
+      - name: Юнит-тесты ядра
+        run: flutter test
+
   version:
+    needs: audit
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.v.outputs.version }}
@@ -73,6 +90,20 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter pub run flutter_launcher_icons
+      - name: Подпись из Secrets
+        env:
+          KS: ${{ secrets.NEXUSMAIL_KEYSTORE_BASE64 }}
+          KA: ${{ secrets.NEXUSMAIL_KEY_ALIAS }}
+          KP: ${{ secrets.NEXUSMAIL_KEY_PASSWORD }}
+          SP: ${{ secrets.NEXUSMAIL_STORE_PASSWORD }}
+        run: |
+          if [ -n "$KS" ]; then
+            echo "$KS" | base64 -d > android/app/nexusmail-release-key.jks
+            printf 'storeFile=nexusmail-release-key.jks\nkeyAlias=%s\nkeyPassword=%s\nstorePassword=%s\n' "$KA" "$KP" "$SP" > android/key.properties
+            echo "Release-подпись восстановлена из секретов"
+          else
+            echo "Секреты не заданы — APK подпишется debug-ключом"
+          fi
       - run: flutter build apk --release --build-name=${{ needs.version.outputs.version }} --build-number=${{ needs.version.outputs.build }}
       - run: cp build/app/outputs/flutter-apk/app-release.apk NexusMail-${{ needs.version.outputs.version }}.apk
       - uses: actions/upload-artifact@v4

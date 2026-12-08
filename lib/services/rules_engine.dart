@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/mail_rule.dart';
 import '../providers/mail_providers.dart';
 import '../providers/rules_providers.dart';
+import 'mail_hub.dart';
 
 class RulesEngine {
   static bool _match(MimeMessage m, MailRule r) {
@@ -29,13 +30,17 @@ class RulesEngine {
     if (!service.anyConnected) return 0;
 
     final folders = ref.read(foldersProvider).asData?.value ?? const <Mailbox>[];
+    final owner = ref.read(currentAccountProvider)?.id;
     final notifier = ref.read(messagesProvider.notifier);
 
     var pool = [...messages];
     var applied = 0;
 
     for (final r in rules) {
-      final matched = pool.where((m) => _match(m, r)).toList();
+      var matched = pool.where((m) => _match(m, r)).toList();
+      if ((r.action == 'move') && owner != null) {
+        matched = matched.where((m) => (accountOf(m) ?? owner) == owner).toList();
+      }
       if (matched.isEmpty) continue;
       final keys = matched.map(msgKey).toSet();
       try {

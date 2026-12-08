@@ -211,6 +211,13 @@ class MessageStore {
     final q = query.trim().toLowerCase();
     if (q.isEmpty) return const [];
     final r = await root();
+    return Isolate.run(() => searchIn(r.path, q, limit: limit));
+  }
+
+  static Future<List<SearchHit>> searchIn(String rootPath, String query, {int limit = 300}) async {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) return const [];
+    final r = Directory(rootPath);
     final out = <SearchHit>[];
     await for (final e in r.list(recursive: true, followLinks: false)) {
       if (e is! File || !e.path.endsWith('body.json')) continue;

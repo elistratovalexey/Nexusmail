@@ -133,13 +133,13 @@ class MessagesNotifier extends StateNotifier<MessagesState> {
   String get _cacheAccount => _unified ? 'ALL' : _accountId;
 
   void _persist(List<MimeMessage> list) {
-    if (_collect) {
-      for (final m in list) {
-        final snd = senderOf(m);
-        if (snd != null && snd.email.isNotEmpty) {
-          ContactsStore.addSeen(snd.personalName ?? '', snd.email);
-        }
-      }
+    if (_collect && list.isNotEmpty) {
+      ContactsStore.addSeenBatch(list
+          .map((m) => senderOf(m))
+          .where((x) => x != null && x.email.isNotEmpty)
+          .map((x) => <String>[x!.personalName ?? '', x.email])
+          .toList());
+    }
     }
     final items = list
         .map((m) => CachedMail(
