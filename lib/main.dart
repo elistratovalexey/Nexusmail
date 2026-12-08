@@ -11,6 +11,28 @@ import 'ui/mail_list_view.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  ErrorWidget.builder = (FlutterErrorDetails details) {
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: Container(
+        color: const Color(0xFF2A1215),
+        padding: const EdgeInsets.all(12),
+        alignment: Alignment.topLeft,
+        child: SingleChildScrollView(
+          child: Text(
+            'Ошибка отрисовки:\n\${details.exceptionAsString()}',
+            style: const TextStyle(
+              color: Color(0xFFFFB4AB),
+              fontSize: 12,
+              decoration: TextDecoration.none,
+              fontWeight: FontWeight.normal,
+            ),
+          ),
+        ),
+      ),
+    );
+  };
+
   final accounts = await StorageService.loadAccounts();
   final settings = AppSettings.fromJson(await PrefsService.loadSettings());
   await ContactsStore.syncAccounts(accounts);

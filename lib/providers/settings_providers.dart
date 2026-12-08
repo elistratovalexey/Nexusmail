@@ -22,6 +22,7 @@ class AppSettings {
   final bool blockRemoteImages;
   final bool purgeCacheOnDelete;
   final bool notifyNewMail;
+  final bool renderHtml;
 
   const AppSettings({
     this.themeMode = ThemeMode.system,
@@ -43,6 +44,7 @@ class AppSettings {
     this.blockRemoteImages = true,
     this.purgeCacheOnDelete = true,
     this.notifyNewMail = true,
+    this.renderHtml = true,
   });
 
   AppSettings copyWith({
@@ -65,6 +67,7 @@ class AppSettings {
     bool? blockRemoteImages,
     bool? purgeCacheOnDelete,
     bool? notifyNewMail,
+    bool? renderHtml,
   }) =>
       AppSettings(
         themeMode: themeMode ?? this.themeMode,
@@ -86,6 +89,7 @@ class AppSettings {
         blockRemoteImages: blockRemoteImages ?? this.blockRemoteImages,
         purgeCacheOnDelete: purgeCacheOnDelete ?? this.purgeCacheOnDelete,
         notifyNewMail: notifyNewMail ?? this.notifyNewMail,
+        renderHtml: renderHtml ?? this.renderHtml,
       );
 
   Map<String, dynamic> toJson() => {
@@ -108,6 +112,7 @@ class AppSettings {
         'blockRemoteImages': blockRemoteImages,
         'purgeCacheOnDelete': purgeCacheOnDelete,
         'notifyNewMail': notifyNewMail,
+        'renderHtml': renderHtml,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> j) {
@@ -136,6 +141,7 @@ class AppSettings {
       blockRemoteImages: (j['blockRemoteImages'] as bool?) ?? true,
       purgeCacheOnDelete: (j['purgeCacheOnDelete'] as bool?) ?? true,
       notifyNewMail: (j['notifyNewMail'] as bool?) ?? true,
+      renderHtml: (j['renderHtml'] as bool?) ?? true,
     );
   }
 }

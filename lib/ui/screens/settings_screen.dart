@@ -338,6 +338,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
             ]),
           ),
+          const SizedBox(height: 16),
+          Card(
+            child: SwitchListTile(
+              secondary: const Icon(Icons.html),
+              title: const Text('Показывать письма как HTML'),
+              subtitle: const Text('Выключите, если тело письма отображается пустым — останется текст'),
+              value: s.renderHtml,
+              onChanged: (v) => n.update(s.copyWith(renderHtml: v)),
+            ),
+          ),
           Card(
             child: ListTile(
               leading: const Icon(Icons.system_update),

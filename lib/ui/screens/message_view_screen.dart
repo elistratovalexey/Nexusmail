@@ -7,12 +7,13 @@ import 'package:share_plus/share_plus.dart';
 import '../../providers/mail_providers.dart';
 import '../../providers/settings_providers.dart';
 import '../../services/message_store.dart';
-import '../../services/mail_dates.dart';
 import '../../services/mail_hub.dart';
 import '../../services/mime_builder.dart';
 import '../../services/html_sanitizer.dart';
 import '../../services/file_opener.dart';
+import '../../services/mail_dates.dart';
 import 'compose_screen.dart';
+import 'attachment_viewer_screen.dart';
 
 class MessageViewScreen extends ConsumerStatefulWidget {
   final MimeMessage message;
@@ -31,15 +32,17 @@ class MessageViewScreen extends ConsumerStatefulWidget {
 }
 
 class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
-  late Future<StoredMessage> _future;
   StoredMessage? _stored;
+  String? _error;
   bool _busy = false;
+  bool _loading = true;
   bool _showImages = false;
+  bool _asText = false;
 
   @override
   void initState() {
     super.initState();
-    _open(false);
+    Future.microtask(() => _open(false));
   }
 
   @override
@@ -47,24 +50,39 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
     super.didUpdateWidget(old);
     if (msgKey(old.message) != msgKey(widget.message)) {
       _stored = null;
+      _error = null;
       _showImages = false;
-      _open(false);
+      _asText = false;
+      Future.microtask(() => _open(false));
     }
   }
 
-  void _open(bool force) {
+  Future<void> _open(bool force) async {
+    if (!mounted) return;
     setState(() {
-      _future = ref.read(hubProvider).openMessage(widget.message,
-          folderPath: widget.folderPath, forceRefresh: force);
+      _loading = true;
+      _error = null;
     });
-    _future.then((s) async {
+    try {
+      final s = await ref
+          .read(hubProvider)
+          .openMessage(widget.message, folderPath: widget.folderPath, forceRefresh: force);
       if (!mounted) return;
-      setState(() => _stored = s);
+      setState(() {
+        _stored = s;
+        _loading = false;
+      });
       ref.read(messagesProvider.notifier).markSeenBulk({msgKey(widget.message)}, true);
       try {
         await ref.read(hubProvider).setSeenBulk([widget.message], true, folderPath: widget.folderPath);
       } catch (_) {}
-    }).catchError((_) {});
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = '$e';
+        _loading = false;
+      });
+    }
   }
 
   bool get _isDraft => (widget.folderPath ?? '').toLowerCase().contains('draft');
@@ -102,21 +120,34 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
     return '${(b / 1048576).toStringAsFixed(1)} МБ';
   }
 
-  Future<void> _openAttachment(StoredAttachment a) async {
+  bool _previewable(String name) {
+    final p = name.toLowerCase().split('.');
+    final e = p.length > 1 ? p.last : '';
+    return const ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'txt', 'csv', 'log', 'json', 'xml', 'eml', 'md']
+        .contains(e);
+  }
+
+  Future<void> _tapAttachment(StoredAttachment a) async {
     setState(() => _busy = true);
     try {
       final path = await ref
           .read(hubProvider)
           .ensureAttachmentFile(widget.message, a, folderPath: widget.folderPath);
-      final err = await FileOpener.open(path);
-      if (err != null && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('Не удалось открыть: $err'),
-          action: SnackBarAction(
-            label: 'Поделиться',
-            onPressed: () => Share.shareXFiles([XFile(path)], text: a.fileName),
-          ),
-        ));
+      if (!mounted) return;
+      if (_previewable(a.fileName)) {
+        await Navigator.push(context,
+            MaterialPageRoute(builder: (_) => AttachmentViewerScreen(path: path, name: a.fileName)));
+      } else {
+        final err = await FileOpener.open(path);
+        if (err != null && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('Не удалось открыть: $err'),
+            action: SnackBarAction(
+              label: 'Поделиться',
+              onPressed: () => Share.shareXFiles([XFile(path)], text: a.fileName),
+            ),
+          ));
+        }
       }
     } catch (e) {
       _toast('Ошибка: $e');
@@ -211,115 +242,148 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
     }
   }
 
-  Widget _body(StoredMessage s, bool blockSetting, ColorScheme cs) {
-    final html = s.html ?? '';
-    final useHtml = html.trim().isNotEmpty;
-    final blocked = useHtml && blockSetting && !_showImages && HtmlSanitizer.hasRemoteImages(html);
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        SelectableText(s.subject, style: Theme.of(context).textTheme.headlineSmall),
-        const SizedBox(height: 8),
-        Text('От: ${s.fromName} <${s.fromEmail}>'),
-        Text('Дата: ${s.date}'),
-        const SizedBox(height: 6),
-        Wrap(spacing: 6, runSpacing: 6, children: [
-          Chip(
-            visualDensity: VisualDensity.compact,
-            avatar: const Icon(Icons.download_done, size: 16),
-            label: Text('Сохранено ${MailDates.full(s.savedAt)}', style: const TextStyle(fontSize: 11)),
-          ),
-          if (_flagged) const Chip(visualDensity: VisualDensity.compact, avatar: Icon(Icons.star, size: 16, color: Colors.amber), label: Text('Избранное', style: TextStyle(fontSize: 11))),
-        ]),
-        const Divider(height: 24),
-        if (blocked)
-          Container(
-            margin: const EdgeInsets.only(bottom: 12),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              color: cs.secondaryContainer,
-              borderRadius: BorderRadius.circular(12),
+  Widget _errorView(ColorScheme cs) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Icon(Icons.error_outline, color: cs.error, size: 40),
+          const SizedBox(height: 12),
+          SelectableText(_error ?? 'Неизвестная ошибка', textAlign: TextAlign.center),
+          const SizedBox(height: 16),
+          Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [
+            FilledButton.icon(
+              onPressed: () => _open(true),
+              icon: const Icon(Icons.refresh),
+              label: const Text('Загрузить с сервера'),
             ),
-            child: Row(children: [
-              const Icon(Icons.visibility_off_outlined, size: 18),
-              const SizedBox(width: 8),
-              const Expanded(
-                  child: Text('Внешние изображения скрыты', style: TextStyle(fontSize: 12))),
-              TextButton(
-                  onPressed: () => setState(() => _showImages = true), child: const Text('Показать')),
-            ]),
-          ),
-        if (useHtml)
-          HtmlWidget(HtmlSanitizer.strip(html, blockRemote: blocked))
-        else
-          SelectableText(s.plain.isEmpty ? '(пустое письмо)' : s.plain),
-        if (s.attachments.isNotEmpty) ...[
-          const Divider(height: 32),
-          Text('Вложения (${s.attachments.length})', style: Theme.of(context).textTheme.titleMedium),
+            OutlinedButton.icon(
+              onPressed: () => setState(() => _asText = true),
+              icon: const Icon(Icons.article_outlined),
+              label: const Text('Показать как текст'),
+            ),
+          ]),
+        ]),
+      ),
+    );
+  }
+
+  Widget _body(StoredMessage s, bool blockSetting, bool renderHtml, ColorScheme cs) {
+    final html = s.html ?? '';
+    final plain = s.plain;
+    final useHtml = renderHtml && !_asText && html.trim().isNotEmpty;
+    final blocked = useHtml && blockSetting && !_showImages && HtmlSanitizer.hasRemoteImages(html);
+    final textFallback = plain.isNotEmpty ? plain : (html.isNotEmpty ? HtmlSanitizer.strip(html, blockRemote: true).replaceAll(RegExp(r'<[^>]*>'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim() : '');
+
+    return Scrollbar(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          SelectableText(s.subject, style: Theme.of(context).textTheme.headlineSmall),
           const SizedBox(height: 8),
-          ...s.attachments.map((a) => Card(
-                child: ListTile(
-                  leading: Icon(a.exists ? Icons.offline_pin : Icons.cloud_download),
-                  title: Text(a.fileName, overflow: TextOverflow.ellipsis),
-                  subtitle: Text('${_size(a.size)}${a.exists ? " · на устройстве" : ""}'),
-                  onTap: _busy ? null : () => _openAttachment(a),
-                  trailing: PopupMenuButton<String>(
-                    onSelected: (v) {
-                      if (v == 'open') _openAttachment(a);
-                      if (v == 'share') _shareAttachment(a);
-                      if (v == 'reveal') {
-                        FileOpener.reveal(a.path).then((e) {
-                          if (e != null) _toast('Не удалось показать: $e');
-                        });
-                      }
-                    },
-                    itemBuilder: (ctx) => const [
-                      PopupMenuItem(value: 'open', child: Text('Открыть')),
-                      PopupMenuItem(value: 'share', child: Text('Поделиться')),
-                      PopupMenuItem(value: 'reveal', child: Text('Показать в папке')),
-                    ],
+          Text('От: ${s.fromName} <${s.fromEmail}>'),
+          Text('Дата: ${s.date}'),
+          const SizedBox(height: 6),
+          Wrap(spacing: 6, runSpacing: 6, children: [
+            Chip(
+              visualDensity: VisualDensity.compact,
+              avatar: const Icon(Icons.download_done, size: 16),
+              label: Text('Сохранено ${MailDates.full(s.savedAt)}', style: const TextStyle(fontSize: 11)),
+            ),
+            if (_flagged)
+              const Chip(
+                visualDensity: VisualDensity.compact,
+                avatar: Icon(Icons.star, size: 16, color: Colors.amber),
+                label: Text('Избранное', style: TextStyle(fontSize: 11)),
+              ),
+            ActionChip(
+              visualDensity: VisualDensity.compact,
+              avatar: Icon(useHtml ? Icons.article_outlined : Icons.html, size: 16),
+              label: Text(useHtml ? 'Как текст' : 'Как HTML', style: const TextStyle(fontSize: 11)),
+              onPressed: () => setState(() => _asText = !_asText),
+            ),
+          ]),
+          const Divider(height: 24),
+          if (blocked)
+            Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(color: cs.secondaryContainer, borderRadius: BorderRadius.circular(12)),
+              child: Row(children: [
+                const Icon(Icons.visibility_off_outlined, size: 18),
+                const SizedBox(width: 8),
+                const Expanded(child: Text('Внешние изображения скрыты', style: TextStyle(fontSize: 12))),
+                TextButton(onPressed: () => setState(() => _showImages = true), child: const Text('Показать')),
+              ]),
+            ),
+          if (useHtml)
+            HtmlWidget(HtmlSanitizer.strip(html, blockRemote: blocked))
+          else
+            SelectableText(textFallback.isEmpty ? '(пустое письмо)' : textFallback),
+          if (s.attachments.isNotEmpty) ...[
+            const Divider(height: 32),
+            Text('Вложения (${s.attachments.length})', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 8),
+            ...s.attachments.map((a) => Card(
+                  child: ListTile(
+                    leading: Icon(a.exists ? Icons.offline_pin : Icons.cloud_download),
+                    title: Text(a.fileName, overflow: TextOverflow.ellipsis),
+                    subtitle: Text('${_size(a.size)}${a.exists ? " · на устройстве" : ""}'),
+                    onTap: _busy ? null : () => _tapAttachment(a),
+                    trailing: PopupMenuButton<String>(
+                      onSelected: (v) {
+                        if (v == 'open') _tapAttachment(a);
+                        if (v == 'share') _shareAttachment(a);
+                        if (v == 'external') {
+                          FileOpener.open(a.path).then((e) {
+                            if (e != null) _toast('Не удалось открыть: $e');
+                          });
+                        }
+                        if (v == 'reveal') {
+                          FileOpener.reveal(a.path).then((e) {
+                            if (e != null) _toast('Не удалось показать: $e');
+                          });
+                        }
+                      },
+                      itemBuilder: (ctx) => const [
+                        PopupMenuItem(value: 'open', child: Text('Просмотр / открыть')),
+                        PopupMenuItem(value: 'external', child: Text('Во внешней программе')),
+                        PopupMenuItem(value: 'share', child: Text('Поделиться')),
+                        PopupMenuItem(value: 'reveal', child: Text('Показать в папке')),
+                      ],
+                    ),
                   ),
-                ),
-              )),
-        ],
-        const SizedBox(height: 24),
-      ]),
+                )),
+          ],
+          const SizedBox(height: 24),
+        ]),
+      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final blockSetting = ref.watch(settingsProvider.select((s) => s.blockRemoteImages));
+    final renderHtml = ref.watch(settingsProvider.select((s) => s.renderHtml));
     final readerMode = ref.watch(settingsProvider.select((s) => s.readerThemeMode));
-    final base = Theme.of(context);
-    final cs = base.colorScheme;
+    final cs = Theme.of(context).colorScheme;
 
-    Widget content = FutureBuilder<StoredMessage>(
-      future: _future,
-      builder: (ctx, snap) {
-        if (snap.hasError) {
-          return Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                Icon(Icons.error_outline, color: cs.error, size: 40),
-                const SizedBox(height: 12),
-                Text('${snap.error}', textAlign: TextAlign.center),
-                const SizedBox(height: 12),
-                FilledButton.icon(
-                  onPressed: () => _open(true),
-                  icon: const Icon(Icons.refresh),
-                  label: const Text('Загрузить с сервера'),
-                ),
-              ]),
-            ),
-          );
-        }
-        final s = snap.data ?? _stored;
-        if (s == null) return const Center(child: CircularProgressIndicator());
-        return _body(s, blockSetting, cs);
-      },
-    );
+    Widget content;
+    if (_error != null && _stored == null) {
+      content = _errorView(cs);
+    } else if (_stored == null) {
+      content = const Center(child: CircularProgressIndicator());
+    } else {
+      content = _body(_stored!, blockSetting, renderHtml, cs);
+    }
+
+    if (_loading && _stored != null) {
+      content = Stack(children: [
+        content,
+        const Positioned(
+            top: 0, left: 0, right: 0, child: LinearProgressIndicator(minHeight: 2)),
+      ]);
+    }
 
     if (readerMode != ThemeMode.system) {
       final data = ThemeData(
@@ -357,10 +421,8 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
         icon: const Icon(Icons.reply),
         onPressed: _stored == null
             ? null
-            : () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                    builder: (_) => ComposeScreen(original: widget.message, quotedText: _quoted))),
+            : () => Navigator.push(context,
+                MaterialPageRoute(builder: (_) => ComposeScreen(original: widget.message, quotedText: _quoted))),
       ),
       IconButton(
         tooltip: 'Переслать',
@@ -394,16 +456,17 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
           if (v == 'unread') _markUnread();
           if (v == 'move') _move();
           if (v == 'delete') _delete();
+          if (v == 'text') setState(() => _asText = !_asText);
           if (v == 'edit') {
             Navigator.push(
                 context,
                 MaterialPageRoute(
-                    builder: (_) =>
-                        ComposeScreen(draft: widget.message, folderPath: widget.folderPath)));
+                    builder: (_) => ComposeScreen(draft: widget.message, folderPath: widget.folderPath)));
           }
         },
         itemBuilder: (ctx) => [
           if (_isDraft) const PopupMenuItem(value: 'edit', child: Text('Редактировать черновик')),
+          PopupMenuItem(value: 'text', child: Text(_asText ? 'Показать HTML' : 'Показать как текст')),
           const PopupMenuItem(value: 'share', child: Text('Поделиться текстом')),
           const PopupMenuItem(value: 'eml', child: Text('Сохранить как .eml')),
           const PopupMenuItem(value: 'unread', child: Text('Отметить непрочитанным')),

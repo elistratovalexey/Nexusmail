@@ -14,6 +14,7 @@ void tagAccount(MimeMessage m, String id) {
 
 class MailHub {
   final Map<String, MailService> _by = {};
+  MailService? fallback;
 
   MailService? byId(String? id) => id == null ? null : _by[id];
   List<MailService> get services => _by.values.where((s) => s.isConnected).toList();
@@ -21,6 +22,7 @@ class MailHub {
 
   Future<void> sync(List<NexusMailAccount> accounts,
       {MailService? primary, String? currentId}) async {
+    if (primary != null) fallback = primary;
     for (final id in _by.keys.toList()) {
       if (!accounts.any((a) => a.id == id)) {
         final s = _by.remove(id);
@@ -30,6 +32,7 @@ class MailHub {
     for (final a in accounts) {
       if (a.needsPassword) continue;
       if (a.id == currentId && primary != null && primary.isConnected) {
+        fallback = primary;
         _by[a.id] = primary;
         continue;
       }
@@ -45,9 +48,13 @@ class MailHub {
 
   MailService _route(MimeMessage m) {
     final s = byId(accountOf(m));
-    if (s != null) return s;
+    if (s != null && s.isConnected) return s;
+    final f = fallback;
+    if (f != null && f.isConnected) return f;
     final live = services;
     if (live.isNotEmpty) return live.first;
+    if (s != null) return s;
+    if (f != null) return f;
     throw Exception('Нет подключённых аккаунтов');
   }
 
@@ -90,11 +97,14 @@ class MailHub {
   }
 
   Future<StoredMessage> openMessage(MimeMessage m,
-          {String? folderPath, bool forceRefresh = false}) =>
-      _route(m).openMessage(m, folderPath: folderPath, forceRefresh: forceRefresh);
+      {String? folderPath, bool forceRefresh = false}) async {
+    return _route(m).openMessage(m, folderPath: folderPath, forceRefresh: forceRefresh);
+  }
 
-  Future<String> ensureAttachmentFile(MimeMessage m, StoredAttachment a, {String? folderPath}) =>
-      _route(m).ensureAttachmentFile(m, a, folderPath: folderPath);
+  Future<String> ensureAttachmentFile(MimeMessage m, StoredAttachment a,
+      {String? folderPath}) async {
+    return _route(m).ensureAttachmentFile(m, a, folderPath: folderPath);
+  }
 
   Future<void> disconnectAll() async {
     for (final s in _by.values) {
