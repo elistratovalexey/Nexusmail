@@ -11,6 +11,7 @@ import 'screens/add_account_screen.dart';
 import 'screens/compose_screen.dart';
 import 'screens/message_view_screen.dart';
 import 'screens/settings_screen.dart';
+import 'screens/search_screen.dart';
 import 'screens/accounts_screen.dart';
 import 'screens/contacts_screen.dart';
 import 'screens/outbox_screen.dart';
@@ -179,9 +180,19 @@ class AdaptiveMailList extends ConsumerWidget {
           title: Text('NexusMail v$version'),
           actions: [
             IconButton(
+              tooltip: 'Поиск по всем письмам',
+              icon: const Icon(Icons.manage_search),
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SearchScreen())),
+            ),
+            IconButton(
               tooltip: 'Обновить',
               icon: const Icon(Icons.refresh),
               onPressed: () => ref.read(messagesProvider.notifier).refresh(),
+            ),
+            IconButton(
+              tooltip: 'Поиск по всем письмам',
+              icon: const Icon(Icons.manage_search),
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SearchScreen())),
             ),
             IconButton(
               tooltip: 'Настройки',
@@ -921,6 +932,32 @@ Future<void> _bulkDelete() async {
               onChanged: (v) => ref.read(searchQueryProvider.notifier).state = v,
             ),
           ),
+          SizedBox(
+            height: 40,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              children: [
+                FilterChip(
+                  label: const Text('Непрочитанные'),
+                  selected: unreadOnly,
+                  onSelected: (v) => ref.read(unreadOnlyProvider.notifier).state = v,
+                ),
+                const SizedBox(width: 6),
+                FilterChip(
+                  label: const Text('Избранные'),
+                  selected: starredOnly,
+                  onSelected: (v) => ref.read(starredOnlyProvider.notifier).state = v,
+                ),
+                const SizedBox(width: 6),
+                FilterChip(
+                  label: const Text('Отвеченные'),
+                  selected: answeredOnly,
+                  onSelected: (v) => ref.read(answeredOnlyProvider.notifier).state = v,
+                ),
+              ],
+            ),
+          ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Row(children: [
@@ -933,14 +970,7 @@ Future<void> _bulkDelete() async {
                   child: Text('непрочитанных $unread', style: TextStyle(fontSize: 11, color: cs.onPrimary)),
                 )),
               const Spacer(),
-              IconButton(
-                tooltip: starredOnly ? 'Показать все письма' : 'Только избранные',
-                icon: Icon(starredOnly ? Icons.star : Icons.star_border, color: starredOnly ? Colors.amber : null),
-                iconSize: 20,
-                onPressed: (flaggedCount == 0 && !starredOnly)
-                    ? null
-                    : () => ref.read(starredOnlyProvider.notifier).state = !starredOnly,
-              ),
+              
               IconButton(
                 tooltip: 'Отметить все прочитанными',
                 icon: const Icon(Icons.done_all),

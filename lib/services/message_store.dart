@@ -19,12 +19,8 @@ class StoredAttachment {
 
   bool get exists => path.isNotEmpty && File(path).existsSync();
 
-  Map<String, dynamic> toJson() => {
-        'fetchId': fetchId,
-        'fileName': fileName,
-        'size': size,
-        'path': path,
-      };
+  Map<String, dynamic> toJson() =>
+      {'fetchId': fetchId, 'fileName': fileName, 'size': size, 'path': path};
 
   factory StoredAttachment.fromJson(Map<String, dynamic> j) => StoredAttachment(
         fetchId: (j['fetchId'] ?? '') as String,
@@ -36,6 +32,8 @@ class StoredAttachment {
 
 class StoredMessage {
   final String id;
+  final String account;
+  final String folder;
   final String subject;
   final String fromName;
   final String fromEmail;
@@ -47,6 +45,8 @@ class StoredMessage {
 
   const StoredMessage({
     required this.id,
+    this.account = '',
+    this.folder = '',
     required this.subject,
     required this.fromName,
     required this.fromEmail,
@@ -59,6 +59,8 @@ class StoredMessage {
 
   Map<String, dynamic> toJson() => {
         'id': id,
+        'account': account,
+        'folder': folder,
         'subject': subject,
         'fromName': fromName,
         'fromEmail': fromEmail,
@@ -71,6 +73,8 @@ class StoredMessage {
 
   factory StoredMessage.fromJson(Map<String, dynamic> j) => StoredMessage(
         id: (j['id'] ?? '') as String,
+        account: (j['account'] ?? '') as String,
+        folder: (j['folder'] ?? '') as String,
         subject: (j['subject'] ?? 'Без темы') as String,
         fromName: (j['fromName'] ?? '') as String,
         fromEmail: (j['fromEmail'] ?? '') as String,
@@ -82,6 +86,30 @@ class StoredMessage {
             .toList(),
         savedAt: DateTime.tryParse((j['savedAt'] ?? '') as String) ?? DateTime.now(),
       );
+}
+
+class SearchHit {
+  final String account;
+  final String folder;
+  final String id;
+  final String subject;
+  final String fromName;
+  final String fromEmail;
+  final String date;
+  final String snippet;
+  final DateTime savedAt;
+
+  const SearchHit({
+    required this.account,
+    required this.folder,
+    required this.id,
+    required this.subject,
+    required this.fromName,
+    required this.fromEmail,
+    required this.date,
+    required this.snippet,
+    required this.savedAt,
+  });
 }
 
 class MessageStore {
@@ -111,8 +139,8 @@ class MessageStore {
       final d = await dirFor(account, folder, id);
       final f = File('${d.path}${sep}body.json');
       if (!await f.exists()) return null;
-      final j = jsonDecode(await f.readAsString());
-      return StoredMessage.fromJson(Map<String, dynamic>.from(j as Map));
+      return StoredMessage.fromJson(
+          Map<String, dynamic>.from(jsonDecode(await f.readAsString()) as Map));
     } catch (_) {
       return null;
     }
@@ -156,6 +184,8 @@ class MessageStore {
 
     final stored = StoredMessage(
       id: id,
+      account: account,
+      folder: folder ?? 'INBOX',
       subject: msg.decodeSubject() ?? msg.envelope?.subject ?? 'Без темы',
       fromName: from?.personalName ?? '',
       fromEmail: from?.email ?? '',
@@ -169,13 +199,58 @@ class MessageStore {
     return stored;
   }
 
-
   static Future<void> remove(String account, String? folder, String id) async {
     try {
       final r = await root();
       final d = Directory('${r.path}$sep${safe(account)}$sep${safe(folder ?? 'INBOX')}$sep${safe(id)}');
       if (await d.exists()) await d.delete(recursive: true);
     } catch (_) {}
+  }
+
+  static Future<List<SearchHit>> search(String query, {int limit = 300}) async {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) return const [];
+    final r = await root();
+    final out = <SearchHit>[];
+    await for (final e in r.list(recursive: true, followLinks: false)) {
+      if (e is! File || !e.path.endsWith('body.json')) continue;
+      try {
+        final s = StoredMessage.fromJson(
+            Map<String, dynamic>.from(jsonDecode(await e.readAsString()) as Map));
+        final stripped = (s.html ?? '')
+            .replaceAll(RegExp(r'<[^>]*>'), ' ')
+            .replaceAll(RegExp(r'\s+'), ' ')
+            .trim();
+        final hay = '${s.subject}\n${s.fromName}\n${s.fromEmail}\n${s.plain}\n$stripped'.toLowerCase();
+        if (!hay.contains(q)) continue;
+        final source = s.plain.isNotEmpty ? s.plain : stripped;
+        final li = source.toLowerCase().indexOf(q);
+        String snippet;
+        if (li >= 0) {
+          var start = li - 60;
+          if (start < 0) start = 0;
+          var end = li + q.length + 100;
+          if (end > source.length) end = source.length;
+          snippet = source.substring(start, end).replaceAll('\n', ' ').trim();
+        } else {
+          snippet = s.subject;
+        }
+        out.add(SearchHit(
+          account: s.account,
+          folder: s.folder,
+          id: s.id,
+          subject: s.subject,
+          fromName: s.fromName,
+          fromEmail: s.fromEmail,
+          date: s.date,
+          snippet: snippet,
+          savedAt: s.savedAt,
+        ));
+        if (out.length >= limit) break;
+      } catch (_) {}
+    }
+    out.sort((a, b) => b.savedAt.compareTo(a.savedAt));
+    return out;
   }
 
   static Future<Map<String, int>> stats() async {

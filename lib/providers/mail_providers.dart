@@ -58,6 +58,8 @@ final selectionModeProvider = StateProvider<bool>((ref) => false);
 final selectedIdsProvider = StateProvider<Set<String>>((ref) => <String>{});
 final bulkBusyProvider = StateProvider<bool>((ref) => false);
 final starredOnlyProvider = StateProvider<bool>((ref) => false);
+final unreadOnlyProvider = StateProvider<bool>((ref) => false);
+final answeredOnlyProvider = StateProvider<bool>((ref) => false);
 
 final foldersProvider = FutureProvider<List<Mailbox>>((ref) async {
   final account = ref.watch(currentAccountProvider);
@@ -325,6 +327,8 @@ final visibleMessagesProvider = Provider<List<MimeMessage>>((ref) {
 
   var list = state.items;
   if (starredOnly) list = list.where((m) => m.isFlagged).toList();
+  if (ref.watch(unreadOnlyProvider)) list = list.where((m) => !m.isSeen).toList();
+  if (ref.watch(answeredOnlyProvider)) list = list.where((m) => m.isAnswered).toList();
   if (q.isNotEmpty) {
     list = list.where((m) {
       final s = subjectOf(m).toLowerCase();
