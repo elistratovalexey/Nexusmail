@@ -1,4 +1,4 @@
-/// Совместимая точка входа: оболочка почты разложена по компонентам.
+/// Оболочка почты: компоненты и модули.
 export 'components/empty_reader.dart';
 export 'components/folder_labels.dart';
 export 'components/folder_pane.dart';
