@@ -112,6 +112,10 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
 
   bool get _isReply => widget.original != null && !widget.isForward && widget.draft == null;
 
+  void _toast(String t) {
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
+  }
+
   Future<void> _sendLater() async {
     final now = DateTime.now();
     final d = await showDatePicker(context: context, initialDate: now.add(const Duration(days: 1)),
@@ -199,7 +203,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
           ],
         ),
       );
-      if (go != true) return;
+      if (go != true || !mounted) return;
     }
     if (total > 20 * 1024 * 1024 && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(

@@ -19,7 +19,6 @@ import '../components/ui_helpers.dart';
 import '../components/mail_rows.dart';
 import 'mail_hotkeys.dart';
 import 'snooze_actions.dart';
-import '../screens/compose_screen.dart';
 import '../screens/message_view_screen.dart';
 import '../screens/thread_screen.dart';
 

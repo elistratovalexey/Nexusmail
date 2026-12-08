@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/mail_providers.dart';
 import '../../providers/progress_providers.dart';
-import '../../services/mail_hub.dart';
 import '../tb_theme.dart';
 
 class StatusBar extends ConsumerWidget {

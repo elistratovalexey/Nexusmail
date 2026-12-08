@@ -104,7 +104,7 @@ class _OutboxScreenState extends ConsumerState<OutboxScreen> {
                           _toast('Удалено из очереди');
                         }
                       },
-                      itemBuilder: (ctx) => const [
+                      itemBuilder: (ctx) => [
                         PopupMenuItem(value: 'send', child: Text('Отправить все сейчас')),
                         if (it.sendAfter != null) const PopupMenuItem(value: 'now', child: Text('Снять расписание и отправить')),
                         PopupMenuItem(value: 'open', child: Text('Открыть файл .eml')),
