@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:enough_mail/enough_mail.dart';
 import '../models/account.dart';
@@ -330,8 +331,51 @@ class AdaptiveMailList extends ConsumerWidget {
   }
 }
 
+class _WelcomeScreen extends ConsumerWidget {
+  const _WelcomeScreen();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final v = ref.watch(appVersionProvider).asData?.value ?? '';
+    return Scaffold(
+      backgroundColor: Tb.bg(context),
+      body: Center(
+        child: Container(
+          width: 460,
+          padding: const EdgeInsets.all(28),
+          decoration: BoxDecoration(
+            color: Tb.surface(context),
+            border: Border.all(color: Tb.border(context)),
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Container(
+              width: 64,
+              height: 64,
+              decoration: BoxDecoration(color: Tb.accent(context), borderRadius: BorderRadius.circular(8)),
+              child: const Icon(Icons.mail_outline, color: Colors.white, size: 34),
+            ),
+            const SizedBox(height: 18),
+            Text('NexusMail $v', style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 8),
+            Text('Подключите почтовый ящик, чтобы начать работу',
+                textAlign: TextAlign.center, style: TextStyle(color: Tb.muted(context))),
+            const SizedBox(height: 20),
+            FilledButton.icon(
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AddAccountScreen())),
+              icon: const Icon(Icons.add),
+              label: const Text('Добавить аккаунт'),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
 class _EmptyReader extends StatelessWidget {
   const _EmptyReader();
+
   @override
   Widget build(BuildContext context) => Container(
         color: Tb.surface(context),
@@ -906,7 +950,7 @@ class _MessageListState extends ConsumerState<_MessageList> {
         const PopupMenuItem(value: 'del', child: Text('Удалить')),
       ],
     );
-    if (v == null) return;
+    if (v == null || !mounted) return;
     switch (v) {
       case 'reply': await replyTo(context, ref, m); break;
       case 'replyAll': await replyTo(context, ref, m, all: true); break;
