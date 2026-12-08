@@ -510,6 +510,40 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
           _tbAction(context, Icons.report_outlined, 'Спам', () => _toFolder('junk')),
           _tbAction(context, Icons.delete_outline, 'Удалить', _delete, danger: true),
           _tbAction(context, Icons.cloud_download_outlined, 'Обновить', () => _open(true)),
+          PopupMenuButton<String>(
+            tooltip: 'Ещё',
+            color: Tb.surface(context),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(4),
+              side: BorderSide(color: Tb.border(context)),
+            ),
+            onSelected: (v) {
+              if (v == 'unread') _markUnread();
+              if (v == 'move') _move();
+              if (v == 'share') _shareText();
+              if (v == 'eml') _exportEml();
+              if (v == 'text') setState(() => _asText = !_asText);
+              if (v == 'edit') {
+                Navigator.push(context, MaterialPageRoute(builder: (_) => ComposeScreen(draft: widget.message, folderPath: widget.folderPath)));
+              }
+            },
+            itemBuilder: (ctx) => [
+              if (_isDraft) const PopupMenuItem(value: 'edit', child: Text('Редактировать черновик')),
+              PopupMenuItem(value: 'text', child: Text(_asText ? 'Показать HTML' : 'Показать как текст')),
+              const PopupMenuItem(value: 'unread', child: Text('Отметить непрочитанным')),
+              const PopupMenuItem(value: 'move', child: Text('Переместить в папку…')),
+              const PopupMenuItem(value: 'share', child: Text('Поделиться текстом')),
+              const PopupMenuItem(value: 'eml', child: Text('Сохранить как .eml')),
+            ],
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+              child: Row(children: [
+                Icon(Icons.more_horiz, size: 15, color: Tb.text(context)),
+                const SizedBox(width: 5),
+                Text('Ещё', style: TextStyle(fontSize: 12, color: Tb.text(context))),
+              ]),
+            ),
+          ),
         ]),
       ),
     );
