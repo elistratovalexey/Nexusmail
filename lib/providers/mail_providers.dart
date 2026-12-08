@@ -134,12 +134,14 @@ class MessagesNotifier extends StateNotifier<MessagesState> {
 
   void _persist(List<MimeMessage> list) {
     if (_collect && list.isNotEmpty) {
-      ContactsStore.addSeenBatch(list
-          .map((m) => senderOf(m))
-          .where((x) => x != null && x.email.isNotEmpty)
-          .map((x) => <String>[x!.personalName ?? '', x.email])
-          .toList());
-    }
+      final pairs = <List<String>>[];
+      for (final m in list) {
+        final snd = senderOf(m);
+        if (snd != null && snd.email.isNotEmpty) {
+          pairs.add(<String>[snd.personalName ?? '', snd.email]);
+        }
+      }
+      if (pairs.isNotEmpty) ContactsStore.addSeenBatch(pairs);
     }
     final items = list
         .map((m) => CachedMail(

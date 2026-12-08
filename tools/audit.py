@@ -24,7 +24,7 @@ def strip_dart(src: str) -> str:
             j = i + len(q)
             while j < n:
                 if not raw and src[j] == '\\': j += 2; continue
-                if src.startswith('${', j):
+                if not raw and src.startswith('${', j):
                     depth, j = 1, j + 2
                     while j < n and depth:
                         if src[j] == '{': depth += 1
@@ -52,7 +52,15 @@ for f in sorted(LIB.rglob('*.dart')):
 
     for op, cl, name in [('{','}','фигурные'), ('(',')','круглые'), ('[',']','квадратные')]:
         d = code.count(op) - code.count(cl)
-        if d: add(crit, f, 0, f'несбалансированные {name}: {d:+d}')
+        if d:
+            depth, bad = 0, 0
+            for k, ch in enumerate(code):
+                if ch == op: depth += 1
+                elif ch == cl:
+                    depth -= 1
+                    if depth < 0 and not bad: bad = k; depth = 0
+            add(crit, f, line_of(code, bad) if bad else 0,
+                f'несбалансированные {name}: {d:+d}' + (' — отрицательная вложенность здесь' if bad else ''))
 
     # ternary внутри const — предупреждение (реальные ошибки ловит dart analyze)
     for m in re.finditer(r'\bconst\s+[A-Z]\w*\s*(?:<[^>]*>)?\s*\(', code):
