@@ -114,9 +114,9 @@ Color senderColor(String seed) {
 
 Color? rowTint(MimeMessage m, ColorScheme cs, bool on) {
   if (!on) return null;
-  if (!m.isSeen) return cs.primaryContainer.withOpacity(0.35);
-  if (m.isFlagged) return Colors.amber.withOpacity(0.12);
-  if (m.isAnswered) return Colors.green.withOpacity(0.10);
+  if (!m.isSeen) return cs.primaryContainer.withValues(alpha: 0.35);
+  if (m.isFlagged) return Colors.amber.withValues(alpha: 0.12);
+  if (m.isAnswered) return Colors.green.withValues(alpha: 0.10);
   return null;
 }
 

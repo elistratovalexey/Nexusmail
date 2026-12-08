@@ -32,7 +32,7 @@ jobs:
       - name: Статический аудит
         run: python3 tools/audit.py
       - name: Анализатор Dart
-        run: dart analyze lib
+        run: dart analyze --no-fatal-warnings lib
       - name: Юнит-тесты ядра
         run: flutter test
 

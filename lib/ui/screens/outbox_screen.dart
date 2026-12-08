@@ -79,7 +79,6 @@ class _OutboxScreenState extends ConsumerState<OutboxScreen> {
               itemBuilder: (ctx, i) {
                 final it = items[i];
                 final d = it.createdAt;
-                String two(int v) => v.toString().padLeft(2, '0');
                 return Card(
                   margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                   child: ListTile(
