@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../services/draft_autosave.dart';
+import '../components/recipient_field.dart';
 import 'package:file_selector/file_selector.dart';
 import '../../services/mime_builder.dart';
 import 'package:enough_mail/enough_mail.dart';
@@ -19,8 +22,9 @@ class ComposeScreen extends ConsumerStatefulWidget {
   final String? quotedText;
   final String? initialTo;
   final bool initialReplyAll;
+  final String? initialBody;
   final List<OutgoingAttachment> initialAttachments;
-  const ComposeScreen({super.key, this.original, this.draft, this.isForward = false, this.folderPath, this.quotedText, this.initialTo, this.initialAttachments = const [], this.initialReplyAll = false});
+  const ComposeScreen({super.key, this.original, this.draft, this.isForward = false, this.folderPath, this.quotedText, this.initialTo, this.initialAttachments = const [], this.initialReplyAll = false, this.initialBody});
   @override
   ConsumerState<ComposeScreen> createState() => _ComposeScreenState();
 }
@@ -35,6 +39,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
   bool _saving = false;
   bool _showCopies = false;
   late bool _replyAll = widget.initialReplyAll;
+  Timer? _autosave;
   late final List<OutgoingAttachment> _files = [...widget.initialAttachments];
 
   String _join(List<MailAddress>? list) =>
@@ -43,7 +48,36 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
   @override
   void initState() {
     super.initState();
+    if (widget.original == null && widget.draft == null && (widget.initialBody ?? '').isEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        final saved = await DraftAutosave.load();
+        if (saved == null || !mounted) return;
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Найден несохранённый черновик'),
+            content: Text('Кому: ${saved['to'] ?? ''}\nТема: ${saved['subject'] ?? ''}'),
+            actions: [
+              TextButton(onPressed: () { DraftAutosave.clear(); Navigator.pop(ctx, false); }, child: const Text('Удалить')),
+              FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Восстановить')),
+            ],
+          ),
+        );
+        if (ok == true && mounted) {
+          setState(() {
+            _to.text = saved['to'] ?? '';
+            _cc.text = saved['cc'] ?? '';
+            _bcc.text = saved['bcc'] ?? '';
+            _subject.text = saved['subject'] ?? '';
+            _body.text = saved['body'] ?? '';
+          });
+        }
+      });
+    }
     if ((widget.initialTo ?? '').isNotEmpty) _to.text = widget.initialTo!;
+    if ((widget.initialBody ?? '').isNotEmpty) {
+      _body.text = '${widget.initialBody}\n';
+    }
     final sig = ref.read(settingsProvider).signature.trim();
     final sigBlock = sig.isEmpty ? '' : '\n\n-- \n$sig';
     final d = widget.draft;
@@ -133,6 +167,17 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
     return '${(b / 1048576).toStringAsFixed(1)} МБ';
   }
 
+  void _scheduleAutosave() {
+    if (widget.draft != null) return;
+    _autosave?.cancel();
+    _autosave = Timer(const Duration(milliseconds: 1200), () {
+      DraftAutosave.save({
+        'to': _to.text, 'cc': _cc.text, 'bcc': _bcc.text,
+        'subject': _subject.text, 'body': _body.text,
+      });
+    });
+  }
+
   Future<void> _pickContacts(TextEditingController target) async {
     final picked = await Navigator.push<List<Contact>>(
         context, MaterialPageRoute(builder: (_) => const ContactPickerScreen()));
@@ -166,6 +211,37 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
   }
 
   Future<void> _send() async {
+    if (_subject.text.trim().isEmpty) {
+      final go = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Отправить без темы?'),
+          content: const Text('Письмо без темы хуже находится в почте получателя.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Вернуться')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Отправить')),
+          ],
+        ),
+      );
+      if (go != true) return;
+    }
+    if (_files.isEmpty &&
+        RegExp(r'вложен|прикреп|прилаг|во вложении|attach|файл|скан|документ', caseSensitive: false)
+            .hasMatch(_body.text)) {
+      final go = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Похоже, вы забыли вложение'),
+          content: const Text('В тексте упоминается файл, но ничего не прикреплено.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Прикрепить')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Отправить так')),
+          ],
+        ),
+      );
+      if (go != true) { await _pick(); return; }
+    }
+
     final service = ref.read(mailServiceProvider);
     final needTo = !_isReply;
     if (needTo && _to.text.trim().isEmpty) {
@@ -286,7 +362,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
       body: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(children: [
-          TextField(controller: _to, decoration: InputDecoration(labelText: 'Кому', border: const OutlineInputBorder(), suffixIcon: IconButton(tooltip: 'Адресная книга', icon: const Icon(Icons.contacts), onPressed: () => _pickContacts(_to)))),
+          RecipientField(controller: _to, label: 'Кому', onBook: () => _pickContacts(_to), onChanged: (_) => _scheduleAutosave()),
           Align(
             alignment: Alignment.centerRight,
             child: TextButton.icon(
@@ -296,9 +372,9 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
             ),
           ),
           if (_showCopies) ...[
-            TextField(controller: _cc, decoration: InputDecoration(labelText: 'Копия (CC)', border: const OutlineInputBorder(), suffixIcon: IconButton(tooltip: 'Адресная книга', icon: const Icon(Icons.contacts), onPressed: () => _pickContacts(_cc)))),
+            RecipientField(controller: _cc, label: 'Копия (CC)', onBook: () => _pickContacts(_cc), onChanged: (_) => _scheduleAutosave()),
             const SizedBox(height: 12),
-            TextField(controller: _bcc, decoration: InputDecoration(labelText: 'Скрытая копия (BCC)', border: const OutlineInputBorder(), suffixIcon: IconButton(tooltip: 'Адресная книга', icon: const Icon(Icons.contacts), onPressed: () => _pickContacts(_bcc)))),
+            RecipientField(controller: _bcc, label: 'Скрытая копия (BCC)', onBook: () => _pickContacts(_bcc), onChanged: (_) => _scheduleAutosave()),
             const SizedBox(height: 12),
           ],
           if (_isReply)
@@ -309,7 +385,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
               value: _replyAll,
               onChanged: (v) => setState(() => _replyAll = v),
             ),
-          TextField(controller: _subject, decoration: const InputDecoration(labelText: 'Тема', border: OutlineInputBorder())),
+          TextField(controller: _subject, onChanged: (_) => _scheduleAutosave(), decoration: const InputDecoration(labelText: 'Тема', border: OutlineInputBorder())),
           const SizedBox(height: 12),
           if (_files.isNotEmpty) ...[
             Align(alignment: Alignment.centerLeft, child: Text('Вложения: ${_files.length}', style: const TextStyle(fontSize: 12, color: Colors.grey))),
@@ -346,6 +422,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
 
   @override
   void dispose() {
+    _autosave?.cancel();
     _to.dispose();
     _cc.dispose();
     _bcc.dispose();

@@ -59,6 +59,7 @@ final selectionModeProvider = StateProvider<bool>((ref) => false);
 final selectedIdsProvider = StateProvider<Set<String>>((ref) => <String>{});
 final bulkBusyProvider = StateProvider<bool>((ref) => false);
 final starredOnlyProvider = StateProvider<bool>((ref) => false);
+final hiddenKeysProvider = StateProvider<Set<String>>((ref) => <String>{});
 final unreadOnlyProvider = StateProvider<bool>((ref) => false);
 final answeredOnlyProvider = StateProvider<bool>((ref) => false);
 
@@ -331,7 +332,8 @@ final visibleMessagesProvider = Provider<List<MimeMessage>>((ref) {
   final starredOnly = ref.watch(starredOnlyProvider);
   final q = ref.watch(searchQueryProvider).trim().toLowerCase();
 
-  var list = state.items;
+  final hidden = ref.watch(hiddenKeysProvider);
+  var list = hidden.isEmpty ? state.items : state.items.where((e) => !hidden.contains(msgKey(e))).toList();
   if (starredOnly) list = list.where((m) => m.isFlagged).toList();
   if (ref.watch(unreadOnlyProvider)) list = list.where((m) => !m.isSeen).toList();
   if (ref.watch(answeredOnlyProvider)) list = list.where((m) => m.isAnswered).toList();

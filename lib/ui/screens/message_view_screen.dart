@@ -6,6 +6,7 @@ import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart
 import 'package:share_plus/share_plus.dart';
 import '../../providers/mail_providers.dart';
 import '../../providers/settings_providers.dart';
+import '../../providers/templates_providers.dart';
 import '../../services/message_store.dart';
 import '../../services/mail_hub.dart';
 import '../../services/mime_builder.dart';
@@ -523,6 +524,29 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
               if (v == 'share') _shareText();
               if (v == 'eml') _exportEml();
               if (v == 'text') setState(() => _asText = !_asText);
+              if (v == 'quick') {
+                final list = ref.read(templatesProvider);
+                if (list.isEmpty) { _toast('Шаблонов нет — добавьте в настройках'); return; }
+                showModalBottomSheet(
+                  context: context,
+                  builder: (ctx) => SafeArea(
+                    child: ListView(shrinkWrap: true, children: [
+                      const Padding(padding: EdgeInsets.all(14), child: Text('Быстрый ответ', style: TextStyle(fontWeight: FontWeight.bold))),
+                      for (final t in list)
+                        ListTile(
+                          leading: const Icon(Icons.bolt_outlined),
+                          title: Text(t.title),
+                          subtitle: Text(t.text, maxLines: 2, overflow: TextOverflow.ellipsis),
+                          onTap: () {
+                            Navigator.pop(ctx);
+                            Navigator.push(context, MaterialPageRoute(builder: (_) => ComposeScreen(
+                              original: widget.message, quotedText: _quoted, initialBody: t.text)));
+                          },
+                        ),
+                    ]),
+                  ),
+                );
+              }
               if (v == 'edit') {
                 Navigator.push(context, MaterialPageRoute(builder: (_) => ComposeScreen(draft: widget.message, folderPath: widget.folderPath)));
               }
@@ -530,6 +554,7 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
             itemBuilder: (ctx) => [
               if (_isDraft) const PopupMenuItem(value: 'edit', child: Text('Редактировать черновик')),
               PopupMenuItem(value: 'text', child: Text(_asText ? 'Показать HTML' : 'Показать как текст')),
+              const PopupMenuItem(value: 'quick', child: Text('Быстрый ответ шаблоном')),
               const PopupMenuItem(value: 'unread', child: Text('Отметить непрочитанным')),
               const PopupMenuItem(value: 'move', child: Text('Переместить в папку…')),
               const PopupMenuItem(value: 'share', child: Text('Поделиться текстом')),
