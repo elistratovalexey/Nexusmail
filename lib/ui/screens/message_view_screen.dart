@@ -12,6 +12,7 @@ import '../../services/mime_builder.dart';
 import '../../services/html_sanitizer.dart';
 import '../../services/file_opener.dart';
 import '../../services/mail_dates.dart';
+import '../tb_theme.dart';
 import 'compose_screen.dart';
 import 'attachment_viewer_screen.dart';
 
@@ -242,6 +243,42 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
     }
   }
 
+
+  Widget _tbAction(BuildContext context, IconData icon, String label, VoidCallback? onTap, {bool danger = false}) {
+    final c = danger ? Tb.danger : Tb.text(context);
+    return Padding(
+      padding: const EdgeInsets.only(right: 2),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(4),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+          child: Row(children: [
+            Icon(icon, size: 15, color: onTap == null ? Tb.muted(context) : c),
+            const SizedBox(width: 5),
+            Text(label, style: TextStyle(fontSize: 12, color: onTap == null ? Tb.muted(context) : c)),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _toFolder(String kind) async {
+    final folders = ref.read(foldersProvider).asData?.value ?? const <Mailbox>[];
+    Mailbox? target;
+    for (final f in folders) {
+      final l = f.path.toLowerCase();
+      if (kind == 'arch' && l.contains('arch')) { target = f; break; }
+      if (kind == 'junk' && (l.contains('junk') || l.contains('spam') || l.contains('спам'))) { target = f; break; }
+    }
+    if (target == null) { _toast('Папка не найдена на сервере'); return; }
+    try {
+      await ref.read(hubProvider).moveBulk([widget.message], target, folderPath: widget.folderPath);
+      ref.read(messagesProvider.notifier).removeItems({msgKey(widget.message)});
+      _close();
+    } catch (e) { _toast('Ошибка: $e'); }
+  }
+
   Widget _errorView(ColorScheme cs) {
     return Center(
       child: Padding(
@@ -279,31 +316,76 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          SelectableText(s.subject, style: Theme.of(context).textTheme.headlineSmall),
-          const SizedBox(height: 8),
-          Text('От: ${s.fromName} <${s.fromEmail}>'),
-          Text('Дата: ${s.date}'),
-          const SizedBox(height: 6),
-          Wrap(spacing: 6, runSpacing: 6, children: [
-            Chip(
-              visualDensity: VisualDensity.compact,
-              avatar: const Icon(Icons.download_done, size: 16),
-              label: Text('Сохранено ${MailDates.full(s.savedAt)}', style: const TextStyle(fontSize: 11)),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Tb.pane(context),
+              border: Border.all(color: Tb.border(context)),
+              borderRadius: BorderRadius.circular(4),
             ),
-            if (_flagged)
-              const Chip(
-                visualDensity: VisualDensity.compact,
-                avatar: Icon(Icons.star, size: 16, color: Colors.amber),
-                label: Text('Избранное', style: TextStyle(fontSize: 11)),
-              ),
-            ActionChip(
-              visualDensity: VisualDensity.compact,
-              avatar: Icon(useHtml ? Icons.article_outlined : Icons.html, size: 16),
-              label: Text(useHtml ? 'Как текст' : 'Как HTML', style: const TextStyle(fontSize: 11)),
-              onPressed: () => setState(() => _asText = !_asText),
-            ),
-          ]),
-          const Divider(height: 24),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(
+                  child: SelectableText(s.subject,
+                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+                ),
+                IconButton(
+                  tooltip: _flagged ? 'Убрать звезду' : 'Пометить звездой',
+                  iconSize: 18,
+                  icon: Icon(_flagged ? Icons.star : Icons.star_border,
+                      color: _flagged ? Tb.star : Tb.muted(context)),
+                  onPressed: _toggleStar,
+                ),
+              ]),
+              const SizedBox(height: 8),
+              Row(children: [
+                CircleAvatar(
+                  radius: 15,
+                  backgroundColor: Tb.accent(context),
+                  child: Text(
+                      (s.fromName.isNotEmpty ? s.fromName : s.fromEmail).characters.first.toUpperCase(),
+                      style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold)),
+                ),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(s.fromName.isEmpty ? s.fromEmail : s.fromName,
+                        maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                    Text(s.fromEmail,
+                        maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 11.5, color: Tb.muted(context))),
+                  ]),
+                ),
+                const SizedBox(width: 8),
+                Text(s.date, style: TextStyle(fontSize: 11.5, color: Tb.muted(context))),
+              ]),
+              const SizedBox(height: 6),
+              Text('Кому: ${ref.read(currentAccountProvider)?.email ?? ''}',
+                  maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11.5, color: Tb.muted(context))),
+              const SizedBox(height: 6),
+              Wrap(spacing: 6, runSpacing: 6, children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: Tb.success.withValues(alpha: .14),
+                    border: Border.all(color: Tb.success.withValues(alpha: .5)),
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                  child: Text('Сохранено ${MailDates.full(s.savedAt)}',
+                      style: const TextStyle(fontSize: 10.5)),
+                ),
+                ActionChip(
+                  visualDensity: VisualDensity.compact,
+                  avatar: Icon(useHtml ? Icons.article_outlined : Icons.html, size: 14),
+                  label: Text(useHtml ? 'Простой текст' : 'HTML', style: const TextStyle(fontSize: 10.5)),
+                  onPressed: () => setState(() => _asText = !_asText),
+                ),
+              ]),
+            ]),
+          ),
+          const SizedBox(height: 14),
           if (blocked)
             Container(
               margin: const EdgeInsets.only(bottom: 12),
@@ -415,6 +497,23 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
       ]);
     }
 
+    final toolbar = Container(
+      color: Tb.pane(context),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(children: [
+          _tbAction(context, Icons.reply, 'Ответить', _stored == null ? null : () => Navigator.push(context, MaterialPageRoute(builder: (_) => ComposeScreen(original: widget.message, quotedText: _quoted)))),
+          _tbAction(context, Icons.reply_all, 'Ответить всем', _stored == null ? null : () => Navigator.push(context, MaterialPageRoute(builder: (_) => ComposeScreen(original: widget.message, quotedText: _quoted, initialReplyAll: true)))),
+          _tbAction(context, Icons.forward, 'Переслать', _stored == null ? null : () => Navigator.push(context, MaterialPageRoute(builder: (_) => ComposeScreen(original: widget.message, isForward: true, quotedText: _quoted, initialAttachments: _cachedFiles)))),
+          _tbAction(context, Icons.archive_outlined, 'Архив', () => _toFolder('arch')),
+          _tbAction(context, Icons.report_outlined, 'Спам', () => _toFolder('junk')),
+          _tbAction(context, Icons.delete_outline, 'Удалить', _delete, danger: true),
+          _tbAction(context, Icons.cloud_download_outlined, 'Обновить', () => _open(true)),
+        ]),
+      ),
+    );
+
     final actions = <Widget>[
       IconButton(
         tooltip: 'Ответить',
@@ -478,33 +577,15 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
 
     if (widget.embedded) {
       return Column(children: [
-        SizedBox(
-          height: 48,
-          child: Row(children: [
-            Expanded(
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(children: actions),
-              ),
-            ),
-            IconButton(
-              tooltip: 'Закрыть',
-              icon: const Icon(Icons.close),
-              onPressed: () => ref.read(selectedMessageProvider.notifier).state = null,
-            ),
-          ]),
-        ),
-        const Divider(height: 1),
+        toolbar,
+        Divider(height: 1, color: Tb.border(context)),
         Expanded(child: content),
       ]);
     }
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.titleOverride ?? subjectOf(widget.message)),
-        actions: actions,
-      ),
-      body: content,
+      appBar: AppBar(title: Text(widget.titleOverride ?? subjectOf(widget.message))),
+      body: Column(children: [toolbar, Divider(height: 1, color: Tb.border(context)), Expanded(child: content)]),
     );
   }
 }

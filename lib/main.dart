@@ -8,6 +8,7 @@ import 'services/storage_service.dart';
 import 'services/prefs_service.dart';
 import 'services/contacts_store.dart';
 import 'ui/mail_list_view.dart';
+import 'ui/tb_theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -67,21 +68,8 @@ class NexusMailApp extends ConsumerWidget {
     return MaterialApp(
       title: 'NexusMail',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: seed),
-        useMaterial3: true,
-        cardTheme: CardThemeData(
-          elevation: 0,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        ),
-      ),
-      darkTheme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: seed, brightness: Brightness.dark),
-        useMaterial3: true,
-        cardTheme: CardThemeData(
-          elevation: 0,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        ),
+      theme: Tb.light(),
+        darkTheme: Tb.dark(),
       ),
       themeMode: mode,
       home: const AdaptiveMailList(),

@@ -18,8 +18,9 @@ class ComposeScreen extends ConsumerStatefulWidget {
   final String? folderPath;
   final String? quotedText;
   final String? initialTo;
+  final bool initialReplyAll;
   final List<OutgoingAttachment> initialAttachments;
-  const ComposeScreen({super.key, this.original, this.draft, this.isForward = false, this.folderPath, this.quotedText, this.initialTo, this.initialAttachments = const []});
+  const ComposeScreen({super.key, this.original, this.draft, this.isForward = false, this.folderPath, this.quotedText, this.initialTo, this.initialAttachments = const [], this.initialReplyAll = false});
   @override
   ConsumerState<ComposeScreen> createState() => _ComposeScreenState();
 }
@@ -33,7 +34,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
   bool _sending = false;
   bool _saving = false;
   bool _showCopies = false;
-  bool _replyAll = false;
+  late bool _replyAll = widget.initialReplyAll;
   late final List<OutgoingAttachment> _files = [...widget.initialAttachments];
 
   String _join(List<MailAddress>? list) =>
