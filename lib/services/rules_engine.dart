@@ -25,8 +25,9 @@ class RulesEngine {
     final rules = ref.read(rulesProvider).where((r) => r.enabled).toList();
     if (rules.isEmpty || messages.isEmpty) return 0;
 
-    final hub = ref.read(hubProvider);
-    if (!hub.anyConnected) return 0;
+    final service = ref.read(hubProvider);
+    if (!service.anyConnected) return 0;
+
     final folders = ref.read(foldersProvider).asData?.value ?? const <Mailbox>[];
     final notifier = ref.read(messagesProvider.notifier);
 
