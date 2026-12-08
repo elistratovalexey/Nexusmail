@@ -3,14 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:enough_mail/enough_mail.dart';
 import '../../models/account.dart';
 import '../../providers/mail_providers.dart';
-import '../../services/mail_hub.dart';
 import '../tb_theme.dart';
 import 'folder_labels.dart';
 import 'ui_helpers.dart';
 import '../screens/add_account_screen.dart';
 
 class FolderPane extends ConsumerWidget {
-  const FolderPane();
+  const FolderPane({super.key});
 
   Future<void> _switch(BuildContext context, WidgetRef ref, NexusMailAccount a) async {
     final svc = ref.read(mailServiceProvider);
@@ -24,6 +23,7 @@ class FolderPane extends ConsumerWidget {
       exitSelection(ref);
       ref.invalidate(foldersProvider);
       await ref.read(hubProvider).sync(ref.read(accountsProvider), primary: svc, currentId: a.id);
+      if (!context.mounted) return;
       ref.read(hubRevisionProvider.notifier).state++;
     } catch (e) {
       if (context.mounted) toast(context, 'Ошибка: $e');

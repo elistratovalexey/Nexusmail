@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,7 +21,7 @@ import '../screens/message_view_screen.dart';
 import '../screens/thread_screen.dart';
 
 class MessageList extends ConsumerStatefulWidget {
-  const MessageList();
+  const MessageList({super.key});
   @override
   ConsumerState<MessageList> createState() => MessageListState();
 }

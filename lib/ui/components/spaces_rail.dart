@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../providers/mail_providers.dart';
 import '../../providers/outbox_providers.dart';
 import '../tb_theme.dart';
 import '../screens/contacts_screen.dart';
@@ -12,7 +11,7 @@ import '../screens/backup_screen.dart';
 import '../screens/settings_screen.dart';
 
 class SpacesRail extends ConsumerWidget {
-  const SpacesRail();
+  const SpacesRail({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {

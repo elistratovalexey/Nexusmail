@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import '../tb_theme.dart';
 
 class EmptyReader extends StatelessWidget {
-  const EmptyReader();
+  const EmptyReader({super.key});
 
   @override
   Widget build(BuildContext context) => Container(

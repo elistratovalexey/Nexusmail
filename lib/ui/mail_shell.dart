@@ -13,6 +13,7 @@ import 'components/status_bar.dart';
 import 'components/welcome_screen.dart';
 import 'components/empty_reader.dart';
 import 'screens/compose_screen.dart';
+import 'screens/message_view_screen.dart';
 import 'screens/search_screen.dart';
 
 class AdaptiveMailList extends ConsumerWidget {

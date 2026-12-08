@@ -7,7 +7,7 @@ import 'folder_labels.dart';
 import '../screens/search_screen.dart';
 
 class TopBar extends ConsumerWidget {
-  const TopBar();
+  const TopBar({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {

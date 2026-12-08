@@ -1,11 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/mail_providers.dart';
-import '../../services/mail_hub.dart';
 import '../tb_theme.dart';
 
 class StatusBar extends ConsumerWidget {
-  const StatusBar();
+  const StatusBar({super.key});
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final st = ref.watch(messagesProvider);

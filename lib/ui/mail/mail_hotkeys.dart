@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:enough_mail/enough_mail.dart';
 import '../../providers/mail_providers.dart';
 import '../../providers/ui_providers.dart';
-import '../../services/mail_hub.dart';
 import '../screens/compose_screen.dart';
 
 MimeMessage? currentMessage(WidgetRef ref) => ref.read(selectedMessageProvider);

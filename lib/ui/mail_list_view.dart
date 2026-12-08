@@ -1,4 +1,4 @@
-/// Оболочка почты: компоненты и модули.
+// Оболочка почты: компоненты и модули.
 export 'components/empty_reader.dart';
 export 'components/folder_labels.dart';
 export 'components/folder_pane.dart';

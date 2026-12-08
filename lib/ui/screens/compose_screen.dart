@@ -223,7 +223,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
           ],
         ),
       );
-      if (go != true) return;
+      if (go != true || !mounted) return;
     }
     if (_files.isEmpty &&
         RegExp(r'вложен|прикреп|прилаг|во вложении|attach|файл|скан|документ', caseSensitive: false)
@@ -239,7 +239,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
           ],
         ),
       );
-      if (go != true) { await _pick(); return; }
+      if (go != true) { if (mounted) await _pick(); return; }
     }
 
     final service = ref.read(mailServiceProvider);

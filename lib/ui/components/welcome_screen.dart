@@ -5,7 +5,7 @@ import '../tb_theme.dart';
 import '../screens/add_account_screen.dart';
 
 class WelcomeScreen extends ConsumerWidget {
-  const WelcomeScreen();
+  const WelcomeScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
