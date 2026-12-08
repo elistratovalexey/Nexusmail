@@ -7,6 +7,7 @@ class UpdateInfo {
   final String current;
   final String latest;
   final String url;
+  final String assetName;
   final String notes;
   final bool available;
 
@@ -14,6 +15,7 @@ class UpdateInfo {
     required this.current,
     required this.latest,
     required this.url,
+    required this.assetName,
     required this.notes,
     required this.available,
   });
@@ -33,6 +35,14 @@ class UpdateService {
     return 0;
   }
 
+  static List<String> get _preferred {
+    if (Platform.isAndroid) return ['.apk'];
+    if (Platform.isWindows) return ['setup', '.exe', '.zip'];
+    if (Platform.isLinux) return ['.deb', '.tar.gz', '.appimage'];
+    if (Platform.isMacOS) return ['.dmg', '.zip'];
+    return ['.zip'];
+  }
+
   static Future<UpdateInfo> check() async {
     final info = await PackageInfo.fromPlatform();
     final res = await http.get(
@@ -42,21 +52,32 @@ class UpdateService {
     if (res.statusCode != 200) throw Exception('GitHub ответил ${res.statusCode}');
     final j = jsonDecode(res.body) as Map<String, dynamic>;
     final tag = (j['tag_name'] ?? '').toString().replaceFirst(RegExp(r'^v'), '');
-    var url = (j['html_url'] ?? 'https://github.com/elistratovalexey/Nexusmail/releases').toString();
-    final wantExt = Platform.isAndroid ? '.apk' : '.exe';
-    final assets = (j['assets'] as List?) ?? const [];
-    for (final a in assets) {
-      final m = Map<String, dynamic>.from(a as Map);
-      final name = (m['name'] ?? '').toString().toLowerCase();
-      if (name.endsWith(wantExt)) {
-        url = (m['browser_download_url'] ?? url).toString();
-        break;
+    final page = (j['html_url'] ?? 'https://github.com/elistratovalexey/Nexusmail/releases').toString();
+    final assets = ((j['assets'] as List?) ?? const [])
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .toList();
+
+    String url = page;
+    String name = 'страница релиза';
+    for (final pref in _preferred) {
+      bool hit = false;
+      for (final a in assets) {
+        final n = (a['name'] ?? '').toString().toLowerCase();
+        if (n.contains(pref)) {
+          url = (a['browser_download_url'] ?? page).toString();
+          name = (a['name'] ?? '').toString();
+          hit = true;
+          break;
+        }
       }
+      if (hit) break;
     }
+
     return UpdateInfo(
       current: info.version,
       latest: tag,
       url: url,
+      assetName: name,
       notes: (j['body'] ?? '').toString(),
       available: tag.isNotEmpty && _cmp(tag, info.version) > 0,
     );

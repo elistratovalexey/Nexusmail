@@ -62,7 +62,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         context: context,
         builder: (ctx) => AlertDialog(
           title: Text('Доступна версия ${u.latest}'),
-          content: Text('Установлена ${u.current}.\n\nСкачать установщик? '
+          content: Text('Установлена ${u.current}.\n\nФайл: ${u.assetName}\n\nСкачать? '
               'На Windows установка выполняется поверх текущей версии — '
               'аккаунты и настройки сохраняются.'),
           actions: [

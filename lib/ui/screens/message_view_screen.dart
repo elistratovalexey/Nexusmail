@@ -7,8 +7,9 @@ import 'package:share_plus/share_plus.dart';
 import '../../providers/mail_providers.dart';
 import '../../providers/settings_providers.dart';
 import '../../services/message_store.dart';
-import '../../services/html_sanitizer.dart';
+import '../../services/mail_hub.dart';
 import '../../services/mime_builder.dart';
+import '../../services/html_sanitizer.dart';
 import '../../services/file_opener.dart';
 import 'compose_screen.dart';
 
@@ -17,7 +18,13 @@ class MessageViewScreen extends ConsumerStatefulWidget {
   final String? folderPath;
   final bool embedded;
   final String? titleOverride;
-  const MessageViewScreen({super.key, required this.message, this.folderPath, this.embedded = false, this.titleOverride});
+  const MessageViewScreen({
+    super.key,
+    required this.message,
+    this.folderPath,
+    this.embedded = false,
+    this.titleOverride,
+  });
   @override
   ConsumerState<MessageViewScreen> createState() => _MessageViewScreenState();
 }
@@ -26,7 +33,6 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
   late Future<StoredMessage> _future;
   StoredMessage? _stored;
   bool _busy = false;
-  bool _offline = false;
   bool _showImages = false;
 
   @override
@@ -35,26 +41,29 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
     _open(false);
   }
 
+  @override
+  void didUpdateWidget(covariant MessageViewScreen old) {
+    super.didUpdateWidget(old);
+    if (msgKey(old.message) != msgKey(widget.message)) {
+      _stored = null;
+      _showImages = false;
+      _open(false);
+    }
+  }
+
   void _open(bool force) {
-    _future = ref.read(hubProvider).openMessage(widget.message,
-        folderPath: widget.folderPath, forceRefresh: force);
+    setState(() {
+      _future = ref.read(hubProvider).openMessage(widget.message,
+          folderPath: widget.folderPath, forceRefresh: force);
+    });
     _future.then((s) async {
       if (!mounted) return;
-      setState(() {
-        _stored = s;
-        _offline = !ref.read(mailServiceProvider).isConnected;
-      });
-      final key = msgKey(widget.message);
-      ref.read(messagesProvider.notifier).markSeenBulk({key}, true);
+      setState(() => _stored = s);
+      ref.read(messagesProvider.notifier).markSeenBulk({msgKey(widget.message)}, true);
       try {
         await ref.read(hubProvider).setSeenBulk([widget.message], true, folderPath: widget.folderPath);
       } catch (_) {}
     }).catchError((_) {});
-  }
-
-  bool _blocked(String html) {
-    final on = ref.watch(settingsProvider.select((s) => s.blockRemoteImages));
-    return on && !_showImages && HtmlSanitizer.hasRemoteImages(html);
   }
 
   bool get _isDraft => (widget.folderPath ?? '').toLowerCase().contains('draft');
@@ -68,7 +77,16 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
     return '${s.date} ${s.fromName} <${s.fromEmail}>:\n$lines';
   }
 
-  void _closeIfNeeded() {
+  List<OutgoingAttachment> get _cachedFiles => (_stored?.attachments ?? const <StoredAttachment>[])
+      .where((a) => a.exists)
+      .map((a) => OutgoingAttachment(path: a.path, name: a.fileName, size: a.size ?? 0))
+      .toList();
+
+  void _toast(String t) {
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
+  }
+
+  void _close() {
     if (widget.embedded) {
       ref.read(selectedMessageProvider.notifier).state = null;
     } else if (mounted) {
@@ -76,37 +94,18 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
     }
   }
 
-  void _toast(String t) {
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
+  String _size(int? b) {
+    if (b == null) return '';
+    if (b < 1024) return '$b Б';
+    if (b < 1048576) return '${(b / 1024).toStringAsFixed(1)} КБ';
+    return '${(b / 1048576).toStringAsFixed(1)} МБ';
   }
 
-  Widget _themed(Widget child) {
-    final mode = ref.watch(settingsProvider.select((s) => s.readerThemeMode));
-    if (mode == ThemeMode.system) return child;
-    final data = ThemeData(
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: const Color(0xFF2F6BFF),
-        brightness: mode == ThemeMode.dark ? Brightness.dark : Brightness.light,
-      ),
-      useMaterial3: true,
-    );
-    return Theme(
-      data: data,
-      child: ColoredBox(
-        color: data.colorScheme.surface,
-        child: DefaultTextStyle(
-          style: (data.textTheme.bodyMedium ?? const TextStyle()).copyWith(color: data.colorScheme.onSurface),
-          child: child,
-        ),
-      ),
-    );
-  }
-
-Future<void> _openAttachment(StoredAttachment a) async {
+  Future<void> _openAttachment(StoredAttachment a) async {
     setState(() => _busy = true);
     try {
       final path = await ref
-          .read(mailServiceProvider)
+          .read(hubProvider)
           .ensureAttachmentFile(widget.message, a, folderPath: widget.folderPath);
       final err = await FileOpener.open(path);
       if (err != null && mounted) {
@@ -126,31 +125,13 @@ Future<void> _openAttachment(StoredAttachment a) async {
   }
 
   Future<void> _shareAttachment(StoredAttachment a) async {
-    setState(() => _busy = true);
     try {
       final path = await ref
-          .read(mailServiceProvider)
+          .read(hubProvider)
           .ensureAttachmentFile(widget.message, a, folderPath: widget.folderPath);
       await Share.shareXFiles([XFile(path)], text: a.fileName);
     } catch (e) {
       _toast('Ошибка: $e');
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _revealInFolder(StoredAttachment a) async {
-    setState(() => _busy = true);
-    try {
-      final path = await ref
-          .read(mailServiceProvider)
-          .ensureAttachmentFile(widget.message, a, folderPath: widget.folderPath);
-      final err = await FileOpener.reveal(path);
-      if (err != null) _toast('Не удалось показать: $err');
-    } catch (e) {
-      _toast('Ошибка: $e');
-    } finally {
-      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -163,26 +144,24 @@ Future<void> _openAttachment(StoredAttachment a) async {
   Future<void> _exportEml() async {
     final s = _stored;
     if (s == null) return;
-    setState(() => _busy = true);
     try {
       final dir = await MessageStore.dirFor(
-          ref.read(currentAccountProvider)?.id ?? 'none', widget.folderPath, s.id);
+          accountOf(widget.message) ?? ref.read(currentAccountProvider)?.id ?? 'none',
+          widget.folderPath,
+          s.id);
       final name = MessageStore.safe(s.subject.isEmpty ? 'message' : s.subject);
       final file = File('${dir.path}${MessageStore.sep}$name.eml');
       await file.writeAsString(ref.read(mailServiceProvider).cachedEml(s), flush: true);
       await Share.shareXFiles([XFile(file.path)], text: '$name.eml');
     } catch (e) {
       _toast('Ошибка: $e');
-    } finally {
-      if (mounted) setState(() => _busy = false);
     }
   }
 
   Future<void> _toggleStar() async {
-    final target = !_flagged;
     try {
-      await ref.read(hubProvider).setFlaggedBulk([widget.message], target, folderPath: widget.folderPath);
-      ref.read(messagesProvider.notifier).markFlaggedBulk({msgKey(widget.message)}, target);
+      await ref.read(hubProvider).setFlaggedBulk([widget.message], !_flagged, folderPath: widget.folderPath);
+      ref.read(messagesProvider.notifier).markFlaggedBulk({msgKey(widget.message)}, !_flagged);
       if (mounted) setState(() {});
     } catch (e) {
       _toast('Ошибка: $e');
@@ -193,14 +172,14 @@ Future<void> _openAttachment(StoredAttachment a) async {
     try {
       await ref.read(hubProvider).setSeenBulk([widget.message], false, folderPath: widget.folderPath);
       ref.read(messagesProvider.notifier).markSeenBulk({msgKey(widget.message)}, false);
-      _closeIfNeeded();
+      _close();
     } catch (e) {
       _toast('Ошибка: $e');
     }
   }
 
   Future<void> _move() async {
-    final folders = ref.read(foldersProvider).asData?.value ?? <Mailbox>[];
+    final folders = ref.read(foldersProvider).asData?.value ?? const <Mailbox>[];
     final target = await showDialog<Mailbox>(
       context: context,
       builder: (dctx) => SimpleDialog(
@@ -215,7 +194,7 @@ Future<void> _openAttachment(StoredAttachment a) async {
     try {
       await ref.read(hubProvider).moveBulk([widget.message], target, folderPath: widget.folderPath);
       ref.read(messagesProvider.notifier).removeItems({msgKey(widget.message)});
-      _closeIfNeeded();
+      _close();
     } catch (e) {
       _toast('Ошибка: $e');
     }
@@ -225,36 +204,165 @@ Future<void> _openAttachment(StoredAttachment a) async {
     try {
       await ref.read(hubProvider).removeBulk([widget.message], folderPath: widget.folderPath);
       ref.read(messagesProvider.notifier).removeItems({msgKey(widget.message)});
-      _closeIfNeeded();
+      _close();
     } catch (e) {
       _toast('Ошибка: $e');
     }
   }
 
-  Future<void> _editDraft() async {
-    await Navigator.push(context,
-        MaterialPageRoute(builder: (_) => ComposeScreen(draft: widget.message, folderPath: widget.folderPath)));
-    if (!mounted) return;
-    ref.read(messagesProvider.notifier).refresh();
-    if (widget.embedded) ref.read(selectedMessageProvider.notifier).state = null;
+  Widget _body(StoredMessage s, bool blockSetting, ColorScheme cs) {
+    final html = s.html ?? '';
+    final useHtml = html.trim().isNotEmpty;
+    final blocked = useHtml && blockSetting && !_showImages && HtmlSanitizer.hasRemoteImages(html);
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        SelectableText(s.subject, style: Theme.of(context).textTheme.headlineSmall),
+        const SizedBox(height: 8),
+        Text('От: ${s.fromName} <${s.fromEmail}>'),
+        Text('Дата: ${s.date}'),
+        const SizedBox(height: 6),
+        Wrap(spacing: 6, runSpacing: 6, children: [
+          Chip(
+            visualDensity: VisualDensity.compact,
+            avatar: const Icon(Icons.download_done, size: 16),
+            label: Text(
+                'Сохранено ${s.savedAt.day.toString().padLeft(2, '0')}.${s.savedAt.month.toString().padLeft(2, '0')} '
+                '${s.savedAt.hour.toString().padLeft(2, '0')}:${s.savedAt.minute.toString().padLeft(2, '0')}',
+                style: const TextStyle(fontSize: 11)),
+          ),
+          if (_flagged) const Chip(visualDensity: VisualDensity.compact, avatar: Icon(Icons.star, size: 16, color: Colors.amber), label: Text('Избранное', style: TextStyle(fontSize: 11))),
+        ]),
+        const Divider(height: 24),
+        if (blocked)
+          Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: cs.secondaryContainer,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(children: [
+              const Icon(Icons.visibility_off_outlined, size: 18),
+              const SizedBox(width: 8),
+              const Expanded(
+                  child: Text('Внешние изображения скрыты', style: TextStyle(fontSize: 12))),
+              TextButton(
+                  onPressed: () => setState(() => _showImages = true), child: const Text('Показать')),
+            ]),
+          ),
+        if (useHtml)
+          HtmlWidget(HtmlSanitizer.strip(html, blockRemote: blocked))
+        else
+          SelectableText(s.plain.isEmpty ? '(пустое письмо)' : s.plain),
+        if (s.attachments.isNotEmpty) ...[
+          const Divider(height: 32),
+          Text('Вложения (${s.attachments.length})', style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 8),
+          ...s.attachments.map((a) => Card(
+                child: ListTile(
+                  leading: Icon(a.exists ? Icons.offline_pin : Icons.cloud_download),
+                  title: Text(a.fileName, overflow: TextOverflow.ellipsis),
+                  subtitle: Text('${_size(a.size)}${a.exists ? " · на устройстве" : ""}'),
+                  onTap: _busy ? null : () => _openAttachment(a),
+                  trailing: PopupMenuButton<String>(
+                    onSelected: (v) {
+                      if (v == 'open') _openAttachment(a);
+                      if (v == 'share') _shareAttachment(a);
+                      if (v == 'reveal') {
+                        FileOpener.reveal(a.path).then((e) {
+                          if (e != null) _toast('Не удалось показать: $e');
+                        });
+                      }
+                    },
+                    itemBuilder: (ctx) => const [
+                      PopupMenuItem(value: 'open', child: Text('Открыть')),
+                      PopupMenuItem(value: 'share', child: Text('Поделиться')),
+                      PopupMenuItem(value: 'reveal', child: Text('Показать в папке')),
+                    ],
+                  ),
+                ),
+              )),
+        ],
+        const SizedBox(height: 24),
+      ]),
+    );
   }
 
-  String _size(int? b) {
-    if (b == null) return '';
-    if (b < 1024) return '$b Б';
-    if (b < 1048576) return '${(b / 1024).toStringAsFixed(1)} КБ';
-    return '${(b / 1048576).toStringAsFixed(1)} МБ';
-  }
+  @override
+  Widget build(BuildContext context) {
+    final blockSetting = ref.watch(settingsProvider.select((s) => s.blockRemoteImages));
+    final readerMode = ref.watch(settingsProvider.select((s) => s.readerThemeMode));
+    final base = Theme.of(context);
+    final cs = base.colorScheme;
 
-  List<Widget> _actions() {
-    return [
+    Widget content = FutureBuilder<StoredMessage>(
+      future: _future,
+      builder: (ctx, snap) {
+        if (snap.hasError) {
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                Icon(Icons.error_outline, color: cs.error, size: 40),
+                const SizedBox(height: 12),
+                Text('${snap.error}', textAlign: TextAlign.center),
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  onPressed: () => _open(true),
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Загрузить с сервера'),
+                ),
+              ]),
+            ),
+          );
+        }
+        final s = snap.data ?? _stored;
+        if (s == null) return const Center(child: CircularProgressIndicator());
+        return _body(s, blockSetting, cs);
+      },
+    );
+
+    if (readerMode != ThemeMode.system) {
+      final data = ThemeData(
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: const Color(0xFF2F6BFF),
+          brightness: readerMode == ThemeMode.dark ? Brightness.dark : Brightness.light,
+        ),
+        useMaterial3: true,
+      );
+      content = Theme(
+        data: data,
+        child: ColoredBox(
+          color: data.colorScheme.surface,
+          child: DefaultTextStyle(
+            style: (data.textTheme.bodyMedium ?? const TextStyle())
+                .copyWith(color: data.colorScheme.onSurface),
+            child: content,
+          ),
+        ),
+      );
+    }
+
+    if (_busy) {
+      content = Stack(children: [
+        content,
+        const Positioned.fill(
+          child: ColoredBox(color: Colors.black26, child: Center(child: CircularProgressIndicator())),
+        ),
+      ]);
+    }
+
+    final actions = <Widget>[
       IconButton(
         tooltip: 'Ответить',
         icon: const Icon(Icons.reply),
         onPressed: _stored == null
             ? null
-            : () => Navigator.push(context,
-                MaterialPageRoute(builder: (_) => ComposeScreen(original: widget.message, quotedText: _quoted))),
+            : () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                    builder: (_) => ComposeScreen(original: widget.message, quotedText: _quoted))),
       ),
       IconButton(
         tooltip: 'Переслать',
@@ -265,17 +373,20 @@ Future<void> _openAttachment(StoredAttachment a) async {
                 context,
                 MaterialPageRoute(
                     builder: (_) => ComposeScreen(
-                        original: widget.message, isForward: true, quotedText: _quoted))),
+                        original: widget.message,
+                        isForward: true,
+                        quotedText: _quoted,
+                        initialAttachments: _cachedFiles))),
       ),
       IconButton(
         tooltip: _flagged ? 'Убрать звезду' : 'В избранное',
         icon: Icon(_flagged ? Icons.star : Icons.star_border, color: _flagged ? Colors.amber : null),
-        onPressed: _busy ? null : _toggleStar,
+        onPressed: _toggleStar,
       ),
       IconButton(
-        tooltip: 'Скачать заново с сервера',
+        tooltip: 'Скачать заново',
         icon: const Icon(Icons.cloud_download_outlined),
-        onPressed: _busy ? null : () => setState(() => _open(true)),
+        onPressed: () => _open(true),
       ),
       PopupMenuButton<String>(
         tooltip: 'Ещё',
@@ -285,7 +396,13 @@ Future<void> _openAttachment(StoredAttachment a) async {
           if (v == 'unread') _markUnread();
           if (v == 'move') _move();
           if (v == 'delete') _delete();
-          if (v == 'edit') _editDraft();
+          if (v == 'edit') {
+            Navigator.push(
+                context,
+                MaterialPageRoute(
+                    builder: (_) =>
+                        ComposeScreen(draft: widget.message, folderPath: widget.folderPath)));
+          }
         },
         itemBuilder: (ctx) => [
           if (_isDraft) const PopupMenuItem(value: 'edit', child: Text('Редактировать черновик')),
@@ -297,125 +414,36 @@ Future<void> _openAttachment(StoredAttachment a) async {
         ],
       ),
     ];
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final content = FutureBuilder<StoredMessage>(
-      future: _future,
-      builder: (context, snap) {
-        if (snap.connectionState != ConnectionState.done) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        if (snap.hasError) return Center(child: Text('Ошибка: ${snap.error}'));
-        final s = snap.data!;
-        final html = s.html;
-        return Stack(children: [
-          SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                Expanded(child: SelectableText(s.subject, style: Theme.of(context).textTheme.headlineSmall)),
-                if (_flagged) const Icon(Icons.star, color: Colors.amber),
-              ]),
-              const SizedBox(height: 8),
-              Text('От: ${s.fromName} <${s.fromEmail}>'),
-              Text('Дата: ${s.date}'),
-              const SizedBox(height: 6),
-              Wrap(spacing: 6, children: [
-                Chip(
-                  visualDensity: VisualDensity.compact,
-                  avatar: Icon(_offline ? Icons.cloud_off : Icons.download_done, size: 16),
-                  label: Text(_offline ? 'Из памяти устройства (офлайн)' : 'Сохранено на устройстве',
-                      style: const TextStyle(fontSize: 11)),
-                ),
-                Chip(
-                  visualDensity: VisualDensity.compact,
-                  label: Text(
-                      '${s.savedAt.day.toString().padLeft(2, '0')}.${s.savedAt.month.toString().padLeft(2, '0')} '
-                      '${s.savedAt.hour.toString().padLeft(2, '0')}:${s.savedAt.minute.toString().padLeft(2, '0')}',
-                      style: const TextStyle(fontSize: 11)),
-                ),
-              ]),
-              const Divider(height: 24),
-              if (html != null && html.trim().isNotEmpty) ...[
-                if (_blocked(html))
-                  Container(
-                    margin: const EdgeInsets.only(bottom: 12),
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.secondaryContainer,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Row(children: [
-                      const Icon(Icons.visibility_off_outlined, size: 18),
-                      const SizedBox(width: 8),
-                      const Expanded(child: Text('Внешние изображения скрыты (защита от трекеров)', style: TextStyle(fontSize: 12))),
-                      TextButton(onPressed: () => setState(() => _showImages = true), child: const Text('Показать')),
-                    ]),
-                  ),
-                HtmlWidget(HtmlSanitizer.strip(html, blockRemote: _blocked(html))),
-              ] else
-                SelectableText(s.plain.isEmpty ? '(пустое письмо)' : s.plain),
-              if (s.attachments.isNotEmpty) ...[
-                const Divider(height: 32),
-                Text('Вложения (${s.attachments.length})', style: Theme.of(context).textTheme.titleMedium),
-                const SizedBox(height: 8),
-                ...s.attachments.map((a) => Card(
-                      child: ListTile(
-                        leading: Icon(a.exists ? Icons.offline_pin : Icons.cloud_download),
-                        title: Text(a.fileName, overflow: TextOverflow.ellipsis),
-                        subtitle: Text('${_size(a.size)}${a.exists ? " · на устройстве, тап — открыть" : " · будет скачано"}'),
-                        trailing: PopupMenuButton<String>(
-                          tooltip: 'Действия с файлом',
-                          onSelected: (v) {
-                            if (v == 'open') _openAttachment(a);
-                            if (v == 'share') _shareAttachment(a);
-                            if (v == 'reveal') _revealInFolder(a);
-                          },
-                          itemBuilder: (ctx) => [
-                            const PopupMenuItem(value: 'open', child: Text('Открыть')),
-                            const PopupMenuItem(value: 'share', child: Text('Поделиться')),
-                            if (FileOpener.isDesktop)
-                              const PopupMenuItem(value: 'reveal', child: Text('Показать в папке')),
-                          ],
-                        ),
-                        onTap: _busy ? null : () => _openAttachment(a),
-                      ),
-                    )),
-              ],
-            ]),
-          ),
-          if (_busy)
-            Positioned.fill(
-              child: ColoredBox(
-                color: cs.scrim.withOpacity(0.35),
-                child: const Center(child: CircularProgressIndicator()),
-              ),
-            ),
-        ]);
-      },
-    );
 
     if (widget.embedded) {
       return Column(children: [
-        Row(children: [
-          ..._actions(),
-          const Spacer(),
-          IconButton(
-            tooltip: 'Закрыть',
-            icon: const Icon(Icons.close),
-            onPressed: () => ref.read(selectedMessageProvider.notifier).state = null,
-          ),
-        ]),
+        SizedBox(
+          height: 48,
+          child: Row(children: [
+            Expanded(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(children: actions),
+              ),
+            ),
+            IconButton(
+              tooltip: 'Закрыть',
+              icon: const Icon(Icons.close),
+              onPressed: () => ref.read(selectedMessageProvider.notifier).state = null,
+            ),
+          ]),
+        ),
         const Divider(height: 1),
-        Expanded(child: _themed(content)),
+        Expanded(child: content),
       ]);
     }
+
     return Scaffold(
-      appBar: AppBar(title: Text(widget.titleOverride ?? subjectOf(widget.message)), actions: _actions()),
-      body: _themed(content),
+      appBar: AppBar(
+        title: Text(widget.titleOverride ?? subjectOf(widget.message)),
+        actions: actions,
+      ),
+      body: content,
     );
   }
 }

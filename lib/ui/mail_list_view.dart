@@ -13,6 +13,7 @@ import 'screens/message_view_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/accounts_screen.dart';
 import 'screens/contacts_screen.dart';
+import 'screens/outbox_screen.dart';
 import 'screens/thread_screen.dart';
 
 String folderLabel(String path) {
@@ -249,10 +250,14 @@ class _Sidebar extends ConsumerWidget {
       await service.disconnect();
       await service.connect(a);
       ref.read(currentAccountProvider.notifier).state = a;
+      ref.read(unifiedProvider.notifier).state = false;
       ref.read(selectedFolderPathProvider.notifier).state = null;
       ref.read(selectedMessageProvider.notifier).state = null;
       _exitSelection(ref);
       ref.invalidate(foldersProvider);
+      await ref.read(hubProvider).sync(ref.read(accountsProvider),
+          primary: service, currentId: a.id);
+      ref.read(hubRevisionProvider.notifier).state++;
     } catch (e) {
       if (context.mounted) _toast(context, 'Ошибка: $e');
     }
@@ -321,20 +326,34 @@ class _Sidebar extends ConsumerWidget {
     final current = ref.watch(currentAccountProvider);
     final foldersAsync = ref.watch(foldersProvider);
     final selected = ref.watch(selectedFolderPathProvider);
+    final unified = ref.watch(unifiedProvider);
     final isWide = MediaQuery.of(context).size.width > 800;
 
+    void closeDrawer() {
+      if (!isWide) Navigator.pop(context);
+    }
+
+    void openUnified() {
+      ref.read(unifiedProvider.notifier).state = true;
+      ref.read(selectedFolderPathProvider.notifier).state = null;
+      ref.read(selectedMessageProvider.notifier).state = null;
+      _exitSelection(ref);
+      closeDrawer();
+    }
+
     void openFolder(String p) {
+      ref.read(unifiedProvider.notifier).state = false;
       ref.read(selectedFolderPathProvider.notifier).state = p;
       ref.read(selectedMessageProvider.notifier).state = null;
       _exitSelection(ref);
-      if (!isWide) Navigator.pop(context);
+      closeDrawer();
     }
 
     return SafeArea(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Container(
           width: double.infinity,
-          padding: const EdgeInsets.fromLTRB(16, 22, 16, 22),
+          padding: const EdgeInsets.fromLTRB(16, 20, 16, 20),
           decoration: const BoxDecoration(
             gradient: LinearGradient(
               colors: [Color(0xFF2F6BFF), Color(0xFF00C2D1)],
@@ -345,58 +364,91 @@ class _Sidebar extends ConsumerWidget {
           child: Row(children: const [
             Icon(Icons.mail, color: Colors.white),
             SizedBox(width: 10),
-            Text('NexusMail', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
+            Text('NexusMail',
+                style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
           ]),
         ),
         const SizedBox(height: 12),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12),
           child: DropdownButtonFormField<String>(
-            value: accounts.any((a) => a.id == current?.id) ? current?.id : null,
+            value: unified
+                ? '__all__'
+                : (accounts.any((a) => a.id == current?.id) ? current?.id : null),
             isExpanded: true,
             decoration: const InputDecoration(labelText: 'Аккаунт', border: OutlineInputBorder()),
-            items: accounts
-                .map((a) => DropdownMenuItem<String>(value: a.id, child: Text(a.email, overflow: TextOverflow.ellipsis)))
-                .toList(),
+            items: [
+              const DropdownMenuItem<String>(
+                value: '__all__',
+                child: Text('Все аккаунты', overflow: TextOverflow.ellipsis),
+              ),
+              ...accounts.map((a) => DropdownMenuItem<String>(
+                    value: a.id,
+                    child: Text(a.email, overflow: TextOverflow.ellipsis),
+                  )),
+            ],
             onChanged: (id) async {
               if (id == null) return;
+              if (id == '__all__') {
+                openUnified();
+                return;
+              }
               final a = accounts.firstWhere((e) => e.id == id);
               await _switch(context, ref, a);
             },
           ),
         ),
-        Wrap(spacing: 4, runSpacing: 4, children: [
-          TextButton.icon(
-            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AddAccountScreen())),
-            icon: const Icon(Icons.add),
-            label: const Text('Добавить'),
-                    ),
-                    TextButton.icon(
-                      onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AccountsScreen())),
-                      icon: const Icon(Icons.people_outline),
-                      label: const Text('Аккаунты'),
-                    ),
-                      TextButton.icon(
-                        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ContactsScreen())),
-                        icon: const Icon(Icons.contacts_outlined),
-                        label: const Text('Книга'),
-                      ),
-          IconButton(
-            tooltip: 'Удалить текущий аккаунт',
-            icon: const Icon(Icons.delete_outline),
-            onPressed: current == null
-                ? null
-                : () async {
-                    ref.read(accountsProvider.notifier).removeAccount(current.id);
-                    await ref.read(mailServiceProvider).disconnect();
-                    ref.read(currentAccountProvider.notifier).state = null;
-                    ref.read(selectedMessageProvider.notifier).state = null;
-                    _exitSelection(ref);
-                    ref.invalidate(foldersProvider);
-                  },
-          ),
-        ]),
-        const Divider(),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          child: Wrap(spacing: 4, runSpacing: 4, children: [
+            TextButton.icon(
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AddAccountScreen())),
+              icon: const Icon(Icons.add, size: 18),
+              label: const Text('Добавить'),
+            ),
+            TextButton.icon(
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AccountsScreen())),
+              icon: const Icon(Icons.people_outline, size: 18),
+              label: const Text('Аккаунты'),
+            ),
+            TextButton.icon(
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ContactsScreen())),
+              icon: const Icon(Icons.contacts_outlined, size: 18),
+              label: const Text('Книга'),
+            ),
+            TextButton.icon(
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const OutboxScreen())),
+              icon: const Icon(Icons.outbox_outlined, size: 18),
+              label: const Text('Исходящие'),
+            ),
+            IconButton(
+              tooltip: 'Удалить текущий аккаунт',
+              icon: const Icon(Icons.delete_outline, size: 20),
+              onPressed: current == null
+                  ? null
+                  : () async {
+                      ref.read(accountsProvider.notifier).removeAccount(current.id);
+                      await ref.read(mailServiceProvider).disconnect();
+                      ref.read(currentAccountProvider.notifier).state = null;
+                      ref.read(selectedMessageProvider.notifier).state = null;
+                      _exitSelection(ref);
+                      ref.invalidate(foldersProvider);
+                      await ref.read(hubProvider).sync(ref.read(accountsProvider));
+                      ref.read(hubRevisionProvider.notifier).state++;
+                    },
+            ),
+          ]),
+        ),
+        const Divider(height: 1),
+        ListTile(
+          dense: true,
+          leading: const Icon(Icons.all_inbox),
+          title: const Text('Все входящие'),
+          selected: unified,
+          selectedTileColor: Theme.of(context).colorScheme.primaryContainer,
+          onTap: openUnified,
+        ),
+        const Divider(height: 1),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(children: [
@@ -411,7 +463,7 @@ class _Sidebar extends ConsumerWidget {
         Expanded(
           child: foldersAsync.when(
             loading: () => const Center(child: CircularProgressIndicator()),
-            error: (e, s) => Center(child: Text('Ошибка: $e')),
+            error: (e, st) => Center(child: Text('Ошибка: $e')),
             data: (folders) {
               final labelCounts = <String, int>{};
               for (final f in folders) {
@@ -422,14 +474,16 @@ class _Sidebar extends ConsumerWidget {
               return ListView(
                 children: folders.map((f) {
                   final p = f.path;
-                  final active = (selected == p) || (selected == null && p.toUpperCase() == 'INBOX');
+                  final active = !unified &&
+                      ((selected == p) || (selected == null && p.toUpperCase() == 'INBOX'));
                   return ListTile(
+                    dense: true,
                     leading: Icon(folderIcon(p)),
                     title: Text(
-                                (labelCounts[folderLabel(p)] ?? 0) > 1
-                                    ? '${folderLabel(p)} · $p'
-                                    : folderLabel(p),
-                                overflow: TextOverflow.ellipsis),
+                        (labelCounts[folderLabel(p)] ?? 0) > 1
+                            ? '${folderLabel(p)} · $p'
+                            : folderLabel(p),
+                        overflow: TextOverflow.ellipsis),
                     selected: active,
                     selectedTileColor: Theme.of(context).colorScheme.primaryContainer,
                     onTap: () => openFolder(p),

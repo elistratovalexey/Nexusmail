@@ -20,9 +20,12 @@ class BackupScreen extends ConsumerStatefulWidget {
 
 class _BackupScreenState extends ConsumerState<BackupScreen> {
   bool _busy = false;
+  String _log = '';
 
-  void _toast(String t) {
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
+  void _say(String t) {
+    if (!mounted) return;
+    setState(() => _log = t);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
   }
 
   CloudConfig get _cfg {
@@ -50,18 +53,55 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       });
       ref.read(settingsProvider.notifier).update(AppSettings.fromJson(merged));
     }
-    _toast('Восстановлено: аккаунты $a, контакты $c, правила ${d.rules.length}');
+    await ref.read(hubProvider).sync(ref.read(accountsProvider),
+        primary: ref.read(mailServiceProvider), currentId: ref.read(currentAccountProvider)?.id);
+    ref.read(hubRevisionProvider.notifier).state++;
+    _say('Восстановлено: аккаунты $a, контакты $c, правила ${d.rules.length}');
   }
 
   Future<void> _run(Future<void> Function() task) async {
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _log = '';
+    });
     try {
       await task();
     } catch (e) {
-      _toast('Ошибка: $e');
+      _say('Ошибка: $e');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _saveFile() async {
+    final stamp = DateTime.now().toIso8601String().substring(0, 10);
+    final name = 'nexusmail-backup-$stamp.json';
+    final data = _build();
+    if (Platform.isAndroid || Platform.isIOS) {
+      final dir = await getTemporaryDirectory();
+      final f = File('${dir.path}${Platform.pathSeparator}$name');
+      await f.writeAsString(data, flush: true);
+      await Share.shareXFiles([XFile(f.path)], text: 'Резервная копия NexusMail');
+      _say('Файл подготовлен: $name');
+      return;
+    }
+    final loc = await getSaveLocation(suggestedName: name);
+    if (loc == null) {
+      _say('Сохранение отменено');
+      return;
+    }
+    final f = File(loc.path);
+    await f.writeAsString(data, flush: true);
+    _say('Сохранено: ${loc.path}');
+  }
+
+  Future<void> _openFile() async {
+    final x = await openFile();
+    if (x == null) {
+      _say('Файл не выбран');
+      return;
+    }
+    await _apply(BackupService.decode(await x.readAsString()));
   }
 
   @override
@@ -71,6 +111,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     final rules = ref.watch(rulesProvider).length;
     final s = ref.watch(settingsProvider);
     final cs = Theme.of(context).colorScheme;
+    final cloudReady = s.cloudUrl.trim().isNotEmpty;
 
     return Scaffold(
       appBar: AppBar(
@@ -103,8 +144,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
               Text('Аккаунты: $accounts · Контакты: $contacts · Правила: $rules · Настройки',
                   style: const TextStyle(color: Colors.white70, fontSize: 12)),
               const SizedBox(height: 4),
-              Text(s.cloudUrl.trim().isEmpty ? 'Облако не настроено' : s.cloudUrl,
-                  style: const TextStyle(color: Colors.white70, fontSize: 12), overflow: TextOverflow.ellipsis),
+              Text(cloudReady ? s.cloudUrl : 'Облако не настроено — задайте адрес в настройках',
+                  style: const TextStyle(color: Colors.white70, fontSize: 12),
+                  overflow: TextOverflow.ellipsis),
             ]),
           ),
           const SizedBox(height: 16),
@@ -114,27 +156,27 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 const Text('Облако', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 6),
-                Text('Файл ${BackupService.cloudFile} рядом с базой аккаунтов и адресной книгой.',
+                Text('Файл ${BackupService.cloudFile} рядом с базой аккаунтов.',
                     style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
                 const SizedBox(height: 12),
                 Wrap(spacing: 8, runSpacing: 8, children: [
                   FilledButton.icon(
-                    onPressed: (_busy || s.cloudUrl.trim().isEmpty)
+                    onPressed: (_busy || !cloudReady)
                         ? null
                         : () => _run(() async {
                               await CloudService.putJson(_cfg, BackupService.cloudFile, _build());
-                              _toast('Копия выгружена в облако');
+                              _say('Копия выгружена в облако');
                             }),
                     icon: const Icon(Icons.cloud_upload),
                     label: const Text('Выгрузить'),
                   ),
                   FilledButton.tonalIcon(
-                    onPressed: (_busy || s.cloudUrl.trim().isEmpty)
+                    onPressed: (_busy || !cloudReady)
                         ? null
                         : () => _run(() async {
                               final body = await CloudService.getJson(_cfg, BackupService.cloudFile);
                               if (body == null) {
-                                _toast('В облаке копии пока нет');
+                                _say('В облаке копии пока нет');
                               } else {
                                 await _apply(BackupService.decode(body));
                               }
@@ -155,26 +197,12 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                 const SizedBox(height: 12),
                 Wrap(spacing: 8, runSpacing: 8, children: [
                   OutlinedButton.icon(
-                    onPressed: _busy
-                        ? null
-                        : () => _run(() async {
-                              final dir = await getTemporaryDirectory();
-                              final stamp = DateTime.now().toIso8601String().substring(0, 10);
-                              final f = File('${dir.path}${Platform.pathSeparator}nexusmail-backup-$stamp.json');
-                              await f.writeAsString(_build(), flush: true);
-                              await Share.shareXFiles([XFile(f.path)], text: 'Резервная копия NexusMail');
-                            }),
+                    onPressed: _busy ? null : () => _run(_saveFile),
                     icon: const Icon(Icons.save_alt),
                     label: const Text('Сохранить в файл'),
                   ),
                   OutlinedButton.icon(
-                    onPressed: _busy
-                        ? null
-                        : () => _run(() async {
-                              final x = await openFile();
-                              if (x == null) return;
-                              await _apply(BackupService.decode(await x.readAsString()));
-                            }),
+                    onPressed: _busy ? null : () => _run(_openFile),
                     icon: const Icon(Icons.file_open_outlined),
                     label: const Text('Восстановить из файла'),
                   ),
@@ -182,13 +210,24 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
               ]),
             ),
           ),
+          if (_log.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: cs.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: SelectableText(_log, style: const TextStyle(fontSize: 13)),
+            ),
+          ],
           const SizedBox(height: 16),
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(color: cs.errorContainer, borderRadius: BorderRadius.circular(16)),
             child: const Text(
                 'Пароли почтовых ящиков и пароль облака в копию не попадают. После восстановления '
-                'на новом устройстве откройте «Аккаунты» → «Изменить» и введите пароли приложений заново.',
+                'откройте «Аккаунты» → «Изменить» и введите пароли приложений заново.',
                 style: TextStyle(fontSize: 13)),
           ),
         ],
