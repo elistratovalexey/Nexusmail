@@ -36,7 +36,7 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
   }
 
   void _open(bool force) {
-    _future = ref.read(mailServiceProvider).openMessage(widget.message,
+    _future = ref.read(hubProvider).openMessage(widget.message,
         folderPath: widget.folderPath, forceRefresh: force);
     _future.then((s) async {
       if (!mounted) return;
@@ -47,7 +47,7 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
       final key = msgKey(widget.message);
       ref.read(messagesProvider.notifier).markSeenBulk({key}, true);
       try {
-        await ref.read(mailServiceProvider).setSeenBulk([widget.message], true, folderPath: widget.folderPath);
+        await ref.read(hubProvider).setSeenBulk([widget.message], true, folderPath: widget.folderPath);
       } catch (_) {}
     }).catchError((_) {});
   }
@@ -181,7 +181,7 @@ Future<void> _openAttachment(StoredAttachment a) async {
   Future<void> _toggleStar() async {
     final target = !_flagged;
     try {
-      await ref.read(mailServiceProvider).setFlaggedBulk([widget.message], target, folderPath: widget.folderPath);
+      await ref.read(hubProvider).setFlaggedBulk([widget.message], target, folderPath: widget.folderPath);
       ref.read(messagesProvider.notifier).markFlaggedBulk({msgKey(widget.message)}, target);
       if (mounted) setState(() {});
     } catch (e) {
@@ -191,7 +191,7 @@ Future<void> _openAttachment(StoredAttachment a) async {
 
   Future<void> _markUnread() async {
     try {
-      await ref.read(mailServiceProvider).setSeenBulk([widget.message], false, folderPath: widget.folderPath);
+      await ref.read(hubProvider).setSeenBulk([widget.message], false, folderPath: widget.folderPath);
       ref.read(messagesProvider.notifier).markSeenBulk({msgKey(widget.message)}, false);
       _closeIfNeeded();
     } catch (e) {
@@ -213,7 +213,7 @@ Future<void> _openAttachment(StoredAttachment a) async {
     );
     if (target == null) return;
     try {
-      await ref.read(mailServiceProvider).moveBulk([widget.message], target, folderPath: widget.folderPath);
+      await ref.read(hubProvider).moveBulk([widget.message], target, folderPath: widget.folderPath);
       ref.read(messagesProvider.notifier).removeItems({msgKey(widget.message)});
       _closeIfNeeded();
     } catch (e) {
@@ -223,7 +223,7 @@ Future<void> _openAttachment(StoredAttachment a) async {
 
   Future<void> _delete() async {
     try {
-      await ref.read(mailServiceProvider).removeBulk([widget.message], folderPath: widget.folderPath);
+      await ref.read(hubProvider).removeBulk([widget.message], folderPath: widget.folderPath);
       ref.read(messagesProvider.notifier).removeItems({msgKey(widget.message)});
       _closeIfNeeded();
     } catch (e) {

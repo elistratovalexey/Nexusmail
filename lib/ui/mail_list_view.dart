@@ -527,7 +527,7 @@ class _MessagesPaneState extends ConsumerState<_MessagesPane> {
     final keys = msgs.map(msgKey).toSet();
     await _run(
       () => _exitSelection(ref),
-      () => ref.read(mailServiceProvider).setSeenBulk(msgs, true, folderPath: ref.read(selectedFolderPathProvider)).then(
+      () => ref.read(hubProvider).setSeenBulk(msgs, true, folderPath: ref.read(selectedFolderPathProvider)).then(
             (_) => ref.read(messagesProvider.notifier).markSeenBulk(keys, true),
           ),
       'Отмечено прочитанными: ${msgs.length}',
@@ -544,7 +544,7 @@ Future<void> _deleteOne(MimeMessage msg) async {
           ref.read(selectedMessageProvider.notifier).state = null;
         }
       },
-      () => ref.read(mailServiceProvider).removeBulk([msg], folderPath: ref.read(selectedFolderPathProvider)),
+      () => ref.read(hubProvider).removeBulk([msg], folderPath: ref.read(selectedFolderPathProvider)),
       'Письмо удалено',
     );
   }
@@ -554,7 +554,7 @@ Future<void> _deleteOne(MimeMessage msg) async {
     final seen = !msg.isSeen;
     await _run(
       () => ref.read(messagesProvider.notifier).markSeenBulk(keys, seen),
-      () => ref.read(mailServiceProvider).setSeenBulk([msg], seen, folderPath: ref.read(selectedFolderPathProvider)),
+      () => ref.read(hubProvider).setSeenBulk([msg], seen, folderPath: ref.read(selectedFolderPathProvider)),
       '',
     );
   }
@@ -568,7 +568,7 @@ Future<void> _deleteOne(MimeMessage msg) async {
         ref.read(messagesProvider.notifier).markSeenBulk(ids, seen);
         _exitSelection(ref);
       },
-      () => ref.read(mailServiceProvider).setSeenBulk(msgs, seen, folderPath: ref.read(selectedFolderPathProvider)),
+      () => ref.read(hubProvider).setSeenBulk(msgs, seen, folderPath: ref.read(selectedFolderPathProvider)),
       '',
     );
   }
@@ -582,7 +582,7 @@ Future<void> _deleteOne(MimeMessage msg) async {
         ref.read(messagesProvider.notifier).markFlaggedBulk(ids, flagged);
         _exitSelection(ref);
       },
-      () => ref.read(mailServiceProvider).setFlaggedBulk(msgs, flagged, folderPath: ref.read(selectedFolderPathProvider)),
+      () => ref.read(hubProvider).setFlaggedBulk(msgs, flagged, folderPath: ref.read(selectedFolderPathProvider)),
       flagged ? 'Добавлено в избранное' : 'Убрано из избранного',
     );
   }
@@ -609,7 +609,7 @@ Future<void> _bulkDelete() async {
         ref.read(selectedMessageProvider.notifier).state = null;
         _exitSelection(ref);
       },
-      () => ref.read(mailServiceProvider).removeBulk(msgs, folderPath: ref.read(selectedFolderPathProvider)),
+      () => ref.read(hubProvider).removeBulk(msgs, folderPath: ref.read(selectedFolderPathProvider)),
       'Удалено: ${msgs.length}',
     );
   }
@@ -637,7 +637,7 @@ Future<void> _bulkDelete() async {
         ref.read(selectedMessageProvider.notifier).state = null;
         _exitSelection(ref);
       },
-      () => ref.read(mailServiceProvider).moveBulk(msgs, target, folderPath: folder),
+      () => ref.read(hubProvider).moveBulk(msgs, target, folderPath: folder),
       'Перемещено: ${msgs.length}',
     );
   }

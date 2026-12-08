@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:enough_mail/enough_mail.dart';
 import '../models/account.dart';
 import 'message_store.dart';
+import 'mail_hub.dart';
 import 'mime_builder.dart';
 import 'outbox_store.dart';
 
@@ -70,7 +71,13 @@ class MailService {
   Future<List<MimeMessage>> fetchPage({String? folderPath, required int page, int pageSize = 30}) async {
     if (!isConnected) throw Exception('Not connected');
     await _select(folderPath);
-    return _client!.fetchMessages(count: pageSize, page: page, fetchPreference: FetchPreference.envelope);
+    final list = await _client!.fetchMessages(
+        count: pageSize, page: page, fetchPreference: FetchPreference.envelope);
+    final id = _currentAccount?.id ?? '';
+    for (final m in list) {
+      tagAccount(m, id);
+    }
+    return list;
   }
 
   Future<MimeMessage> fetchFullMessage(MimeMessage message, {String? folderPath}) async {
