@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/outbox_providers.dart';
 import '../../services/file_opener.dart';
 import '../../services/outbox_store.dart';
+import '../../services/mail_dates.dart';
 
 class OutboxScreen extends ConsumerStatefulWidget {
   const OutboxScreen({super.key});
@@ -87,7 +88,7 @@ class _OutboxScreenState extends ConsumerState<OutboxScreen> {
                     title: Text(it.subject.isEmpty ? '(без темы)' : it.subject,
                         maxLines: 1, overflow: TextOverflow.ellipsis),
                     subtitle: Text(
-                        '${it.to} · ${two(d.day)}.${two(d.month)} ${two(d.hour)}:${two(d.minute)} · ${_sz(it.size)}'
+                        '${it.to} · ${MailDates.full(d)} · ${_sz(it.size)}'
                         '${it.attempts > 0 ? " · попыток ${it.attempts}" : ""}'
                         '${it.lastError.isEmpty ? "" : "\n${it.lastError}"}'),
                     isThreeLine: it.lastError.isNotEmpty,

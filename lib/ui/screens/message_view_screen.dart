@@ -7,6 +7,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../providers/mail_providers.dart';
 import '../../providers/settings_providers.dart';
 import '../../services/message_store.dart';
+import '../../services/mail_dates.dart';
 import '../../services/mail_hub.dart';
 import '../../services/mime_builder.dart';
 import '../../services/html_sanitizer.dart';
@@ -226,10 +227,7 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
           Chip(
             visualDensity: VisualDensity.compact,
             avatar: const Icon(Icons.download_done, size: 16),
-            label: Text(
-                'Сохранено ${s.savedAt.day.toString().padLeft(2, '0')}.${s.savedAt.month.toString().padLeft(2, '0')} '
-                '${s.savedAt.hour.toString().padLeft(2, '0')}:${s.savedAt.minute.toString().padLeft(2, '0')}',
-                style: const TextStyle(fontSize: 11)),
+            label: Text('Сохранено ${MailDates.full(s.savedAt)}', style: const TextStyle(fontSize: 11)),
           ),
           if (_flagged) const Chip(visualDensity: VisualDensity.compact, avatar: Icon(Icons.star, size: 16, color: Colors.amber), label: Text('Избранное', style: TextStyle(fontSize: 11))),
         ]),

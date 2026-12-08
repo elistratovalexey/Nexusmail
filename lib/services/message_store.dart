@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:enough_mail/enough_mail.dart';
 import 'package:path_provider/path_provider.dart';
+import 'mail_dates.dart';
 
 class StoredAttachment {
   final String fetchId;
@@ -151,9 +152,7 @@ class MessageStore {
     final fl = msg.from ?? msg.envelope?.from;
     final from = (fl != null && fl.isNotEmpty) ? fl.first : null;
     final dt = msg.decodeDate();
-    final dateText = dt != null
-        ? (dt.toString().length >= 16 ? dt.toString().substring(0, 16) : dt.toString())
-        : (msg.envelope?.date?.toString() ?? '');
+    final dateText = dt != null ? MailDates.full(dt) : (msg.envelope?.date?.toString() ?? '');
 
     final stored = StoredMessage(
       id: id,

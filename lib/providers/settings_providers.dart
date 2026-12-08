@@ -21,6 +21,7 @@ class AppSettings {
   final bool collectContacts;
   final bool blockRemoteImages;
   final bool purgeCacheOnDelete;
+  final bool notifyNewMail;
 
   const AppSettings({
     this.themeMode = ThemeMode.system,
@@ -41,6 +42,7 @@ class AppSettings {
     this.collectContacts = true,
     this.blockRemoteImages = true,
     this.purgeCacheOnDelete = true,
+    this.notifyNewMail = true,
   });
 
   AppSettings copyWith({
@@ -62,6 +64,7 @@ class AppSettings {
     bool? collectContacts,
     bool? blockRemoteImages,
     bool? purgeCacheOnDelete,
+    bool? notifyNewMail,
   }) =>
       AppSettings(
         themeMode: themeMode ?? this.themeMode,
@@ -82,6 +85,7 @@ class AppSettings {
         collectContacts: collectContacts ?? this.collectContacts,
         blockRemoteImages: blockRemoteImages ?? this.blockRemoteImages,
         purgeCacheOnDelete: purgeCacheOnDelete ?? this.purgeCacheOnDelete,
+        notifyNewMail: notifyNewMail ?? this.notifyNewMail,
       );
 
   Map<String, dynamic> toJson() => {
@@ -103,6 +107,7 @@ class AppSettings {
         'collectContacts': collectContacts,
         'blockRemoteImages': blockRemoteImages,
         'purgeCacheOnDelete': purgeCacheOnDelete,
+        'notifyNewMail': notifyNewMail,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> j) {
@@ -130,6 +135,7 @@ class AppSettings {
       collectContacts: (j['collectContacts'] as bool?) ?? true,
       blockRemoteImages: (j['blockRemoteImages'] as bool?) ?? true,
       purgeCacheOnDelete: (j['purgeCacheOnDelete'] as bool?) ?? true,
+      notifyNewMail: (j['notifyNewMail'] as bool?) ?? true,
     );
   }
 }

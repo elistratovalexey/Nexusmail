@@ -7,6 +7,7 @@ import '../services/storage_service.dart';
 import '../services/prefs_service.dart';
 import '../services/contacts_store.dart';
 import '../services/message_store.dart';
+import '../services/mail_dates.dart';
 import '../models/account.dart';
 import '../models/cached_mail.dart';
 import 'settings_providers.dart';
@@ -21,13 +22,11 @@ MailAddress? senderOf(MimeMessage m) {
 String subjectOf(MimeMessage m) => m.decodeSubject() ?? m.envelope?.subject ?? 'Без темы';
 
 String dateTextOf(MimeMessage m) {
-  final d = m.decodeDate();
-  if (d != null) {
-    final s = d.toString();
-    return s.length >= 16 ? s.substring(0, 16) : s;
-  }
+  final d = dateOf(m);
+  if (d != null) return MailDates.full(d);
   final raw = m.envelope?.date;
-  return raw == null ? '' : raw.toString();
+  if (raw == null) return '';
+  return MailDates.fmt(raw.toString());
 }
 
 DateTime? dateOf(MimeMessage m) {

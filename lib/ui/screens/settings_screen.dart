@@ -5,6 +5,7 @@ import '../../providers/mail_providers.dart';
 import '../../providers/settings_providers.dart';
 import '../../services/update_service.dart';
 import '../../services/cloud_service.dart';
+import '../../services/desktop_notifier.dart';
 import '../../services/message_store.dart';
 import 'accounts_screen.dart';
 import 'contacts_screen.dart';
@@ -306,6 +307,36 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               value: s.purgeCacheOnDelete,
               onChanged: (v) => n.update(s.copyWith(purgeCacheOnDelete: v)),
             ),
+          ),
+          const SizedBox(height: 16),
+          Card(
+            child: Column(children: [
+              SwitchListTile(
+                secondary: const Icon(Icons.notifications_active_outlined),
+                title: const Text('Уведомления о новых письмах'),
+                subtitle: const Text('Системные уведомления на Linux, Windows и macOS'),
+                value: s.notifyNewMail,
+                onChanged: (v) => n.update(s.copyWith(notifyNewMail: v)),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: const Icon(Icons.science_outlined),
+                title: const Text('Проверить уведомление'),
+                subtitle: Text(DesktopNotifier.supported ? 'Отправить тестовое сообщение' : 'На этой платформе не поддерживается'),
+                trailing: FilledButton.tonal(
+                  onPressed: DesktopNotifier.supported
+                      ? () async {
+                          final ok = await DesktopNotifier.send('NexusMail', 'Тестовое уведомление работает');
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                                content: Text(ok ? 'Уведомление отправлено' : 'Система не показала уведомление')));
+                          }
+                        }
+                      : null,
+                  child: const Text('Тест'),
+                ),
+              ),
+            ]),
           ),
           Card(
             child: ListTile(
