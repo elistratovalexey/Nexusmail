@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:enough_mail/enough_mail.dart';
 import '../models/account.dart';
@@ -383,7 +382,7 @@ class _Sidebar extends ConsumerWidget {
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12),
           child: DropdownButtonFormField<String>(
-            value: unified
+            initialValue: unified
                 ? '__all__'
                 : (accounts.any((a) => a.id == current?.id) ? current?.id : null),
             isExpanded: true,

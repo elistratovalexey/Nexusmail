@@ -169,7 +169,7 @@ class MailService {
 
       if (canMove) {
         try {
-          await _client!.moveMessage(m, trash!);
+          await _client!.moveMessage(m, trash);
           done = true;
         } catch (e) {
           lastError = e;
@@ -207,7 +207,7 @@ class MailService {
           }
           if (match != null) {
             if (canMove) {
-              await _client!.moveMessage(match, trash!);
+              await _client!.moveMessage(match, trash);
             } else {
               await _client!.deleteMessage(match, expunge: true);
             }

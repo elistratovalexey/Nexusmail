@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/outbox_providers.dart';
 import '../../services/file_opener.dart';
-import '../../services/outbox_store.dart';
 import '../../services/mail_dates.dart';
 
 class OutboxScreen extends ConsumerStatefulWidget {

@@ -69,7 +69,7 @@ class _RuleEditScreenState extends ConsumerState<RuleEditScreen> {
           key: _form,
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             DropdownButtonFormField<String>(
-              value: _field,
+              initialValue: _field,
               decoration: _d('Где искать'),
               items: const [
                 DropdownMenuItem(value: 'any', child: Text('Везде (отправитель и тема)')),
@@ -86,7 +86,7 @@ class _RuleEditScreenState extends ConsumerState<RuleEditScreen> {
             ),
             const SizedBox(height: 20),
             DropdownButtonFormField<String>(
-              value: _action,
+              initialValue: _action,
               decoration: _d('Действие'),
               items: const [
                 DropdownMenuItem(value: 'seen', child: Text('Отметить прочитанным')),
@@ -100,7 +100,7 @@ class _RuleEditScreenState extends ConsumerState<RuleEditScreen> {
               const SizedBox(height: 12),
               if (folders.isNotEmpty)
                 DropdownButtonFormField<String>(
-                  value: folders.any((f) => f.path == _folder.text) ? _folder.text : null,
+                  initialValue: folders.any((f) => f.path == _folder.text) ? _folder.text : null,
                   decoration: _d('Папка назначения'),
                   items: folders
                       .map((f) => DropdownMenuItem(value: f.path, child: Text(f.path, overflow: TextOverflow.ellipsis)))
