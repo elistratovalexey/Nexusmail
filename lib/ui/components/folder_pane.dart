@@ -8,6 +8,7 @@ import '../tb_theme.dart';
 import 'folder_labels.dart';
 import 'ui_helpers.dart';
 import '../screens/add_account_screen.dart';
+import '../screens/compose_screen.dart';
 
 class FolderPane extends ConsumerWidget {
   const FolderPane({super.key});
@@ -243,6 +244,18 @@ class FolderPane extends ConsumerWidget {
             ]),
           ),
           Divider(height: 1, color: Tb.border(context)),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 8, 8, 2),
+            child: SizedBox(
+              width: double.infinity,
+              height: 32,
+              child: FilledButton.icon(
+                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ComposeScreen())),
+                icon: const Icon(Icons.edit_outlined, size: 15),
+                label: const Text('Написать'),
+              ),
+            ),
+          ),
           section('Умные папки'),
           tile(Icons.mark_email_unread_outlined, 'Непрочитанные', ref.watch(unreadOnlyProvider), () {
             ref.read(unifiedProvider.notifier).state = true;
@@ -290,24 +303,61 @@ class FolderPane extends ConsumerWidget {
               loading: () => const Center(child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))),
               error: (e, _) => Padding(padding: const EdgeInsets.all(12), child: Text('$e', style: const TextStyle(fontSize: 11))),
               data: (list) {
-                final counts = <String, int>{};
-                for (final f in list) {
-                  counts[folderLabel(f.path)] = (counts[folderLabel(f.path)] ?? 0) + 1;
+                bool isPrimary(String p) {
+                  final l = p.toLowerCase();
+                  return l == 'inbox' || l.contains('sent') || l.contains('draft') ||
+                      l.contains('trash') || l.contains('deleted') || l.contains('junk') ||
+                      l.contains('spam') || l.contains('arch');
                 }
+
+                final main = <Mailbox>[];
+                final other = <Mailbox>[];
+                final used = <String>{};
+                for (final f in list) {
+                  if (f.path.startsWith('[')) { other.add(f); continue; }
+                  final lab = folderLabel(f.path);
+                  if (isPrimary(f.path) && used.add(lab)) {
+                    main.add(f);
+                  } else {
+                    other.add(f);
+                  }
+                }
+
+                Widget row(Mailbox f, {bool nested = false}) {
+                  final on = !unified &&
+                      ((selected == f.path) || (selected == null && f.path.toUpperCase() == 'INBOX'));
+                  return GestureDetector(
+                    onSecondaryTapDown: (d) => _folderMenu(context, ref, f, d.globalPosition),
+                    child: Padding(
+                      padding: EdgeInsets.only(left: nested ? 10 : 0),
+                      child: tile(folderIcon(f.path), folderLabel(f.path), on,
+                          () => openFolder(f.path), badge: on ? unread : 0),
+                    ),
+                  );
+                }
+
                 return Scrollbar(
                   child: ListView(
                     padding: const EdgeInsets.only(bottom: 12),
-                    children: list.map((f) {
-                      final on = !unified && ((selected == f.path) || (selected == null && f.path.toUpperCase() == 'INBOX'));
-                      final label = (counts[folderLabel(f.path)] ?? 0) > 1
-                          ? '${folderLabel(f.path)} · ${f.path}'
-                          : folderLabel(f.path);
-                      return GestureDetector(
-                        onSecondaryTapDown: (d) => _folderMenu(context, ref, f, d.globalPosition),
-                        child: tile(folderIcon(f.path), label, on, () => openFolder(f.path),
-                            badge: on ? unread : 0),
-                      );
-                    }).toList(),
+                    children: [
+                      ...main.map((f) => row(f)),
+                      if (other.isNotEmpty)
+                        Theme(
+                          data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+                          child: ExpansionTile(
+                            tilePadding: const EdgeInsets.symmetric(horizontal: 12),
+                            childrenPadding: EdgeInsets.zero,
+                            dense: true,
+                            visualDensity: VisualDensity.compact,
+                            iconColor: Tb.muted(context),
+                            collapsedIconColor: Tb.muted(context),
+                            leading: Icon(Icons.folder_copy_outlined, size: 16, color: Tb.muted(context)),
+                            title: Text('Прочие папки · ${other.length}',
+                                style: TextStyle(fontSize: 12, color: Tb.muted(context))),
+                            children: other.map((f) => row(f, nested: true)).toList(),
+                          ),
+                        ),
+                    ],
                   ),
                 );
               },

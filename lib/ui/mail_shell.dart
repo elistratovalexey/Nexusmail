@@ -80,11 +80,6 @@ class AdaptiveMailList extends ConsumerWidget {
             ]),
           ),
         ]),
-        floatingActionButton: FloatingActionButton.extended(
-          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ComposeScreen())),
-          icon: const Icon(Icons.edit_outlined, size: 18),
-          label: const Text('Написать'),
-        ),
       );
       return CallbackShortcuts(
         bindings: globalKeys(context, ref),

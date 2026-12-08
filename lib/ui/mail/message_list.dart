@@ -7,6 +7,7 @@ import '../../providers/mail_providers.dart';
 import '../../providers/settings_providers.dart';
 import '../../providers/ui_providers.dart';
 import '../../providers/outbox_providers.dart';
+import '../../providers/progress_providers.dart';
 import '../../providers/snooze_providers.dart';
 import '../../services/mail_hub.dart';
 import '../../services/mail_dates.dart';
@@ -38,9 +39,16 @@ class MessageListState extends ConsumerState<MessageList> {
     Future.microtask(_syncTimer);
     Future.microtask(() async {
       if (!mounted) return;
-      await ref.read(hubProvider).sync(ref.read(accountsProvider),
-          primary: ref.read(mailServiceProvider), currentId: ref.read(currentAccountProvider)?.id);
+      final pr = ref.read(progressProvider.notifier);
+      final accs = ref.read(accountsProvider);
+      pr.begin('Подключение к почтовым ящикам', total: accs.isEmpty ? 1 : accs.length);
+      await ref.read(hubProvider).sync(accs,
+          primary: ref.read(mailServiceProvider),
+          currentId: ref.read(currentAccountProvider)?.id,
+          onProgress: (label, d, t) => pr.set(t == 0 ? 1 : d / t, label));
+      pr.finish('Готово');
       if (mounted) ref.read(hubRevisionProvider.notifier).state++;
+      if (mounted) ref.read(lastSyncProvider.notifier).state = DateTime.now();
       final n = await ref.read(outboxProvider.notifier).flush(ref);
       if (n > 0 && mounted) toast(context, 'Отправлено из исходящих: $n');
     });
@@ -63,6 +71,7 @@ class MessageListState extends ConsumerState<MessageList> {
         toast(context, 'Вернулись отложенные: ${due.length}');
         ref.read(messagesProvider.notifier).refresh();
       }
+      if (mounted) ref.read(lastSyncProvider.notifier).state = DateTime.now();
       final beforeNew = ref.read(messagesProvider).newCount;
       await notifier.checkForNew();
       final afterNew = ref.read(messagesProvider).newCount;

@@ -21,7 +21,8 @@ class MailHub {
   bool get anyConnected => services.isNotEmpty;
 
   Future<void> sync(List<NexusMailAccount> accounts,
-      {MailService? primary, String? currentId}) async {
+      {MailService? primary, String? currentId,
+      void Function(String label, int done, int total)? onProgress}) async {
     if (primary != null) fallback = primary;
     for (final id in _by.keys.toList()) {
       if (!accounts.any((a) => a.id == id)) {
@@ -34,7 +35,11 @@ class MailHub {
     for (final a in accounts) {
       uniq.putIfAbsent(a.email.trim().toLowerCase(), () => a);
     }
-    for (final a in uniq.values) {
+    final all = uniq.values.toList();
+    var idx = 0;
+    for (final a in all) {
+      idx++;
+      onProgress?.call('Подключение: ${a.email}', idx - 1, all.isEmpty ? 1 : all.length);
       if (a.needsPassword) continue;
       if (a.id == currentId && primary != null && primary.isConnected) {
         fallback = primary;
@@ -48,6 +53,7 @@ class MailHub {
         await s.connect(a);
         _by[a.id] = s;
       } catch (_) {}
+      onProgress?.call('Подключено: ${a.email}', idx, all.isEmpty ? 1 : all.length);
     }
   }
 

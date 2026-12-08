@@ -12,6 +12,7 @@ import '../services/mail_dates.dart';
 import '../models/account.dart';
 import '../models/cached_mail.dart';
 import 'settings_providers.dart';
+import 'progress_providers.dart';
 import 'snooze_providers.dart';
 
 String msgKey(MimeMessage m) => '${accountOf(m) ?? '-'}|${m.uid ?? m.sequenceId ?? m.hashCode}';
@@ -124,9 +125,10 @@ class MessagesNotifier extends StateNotifier<MessagesState> {
   final int _pageSize;
   final bool _collect;
   final bool _purge;
+  final ProgressNotifier? progress;
 
   MessagesNotifier(this._service, this._services, this._unified, this._folder, this._accountId,
-      this._pageSize, this._collect, this._purge)
+      this._pageSize, this._collect, this._purge, {this.progress})
       : super(const MessagesState());
 
   List<MailService> get _active =>
@@ -160,15 +162,21 @@ class MessagesNotifier extends StateNotifier<MessagesState> {
     PrefsService.saveCache(_cacheAccount, _path ?? 'INBOX', items);
   }
 
-  Future<List<MimeMessage>> _fetch(int page) async {
+Future<List<MimeMessage>> _fetch(int page) async {
+    final acts = _active;
     final out = <MimeMessage>[];
     var full = false;
-    for (final s in _active) {
+    progress?.begin(_unified ? 'Загрузка писем из всех ящиков' : 'Загрузка писем',
+        total: acts.isEmpty ? 1 : acts.length);
+    var i = 0;
+    for (final s in acts) {
       try {
         final l = await s.fetchPage(folderPath: _path, page: page, pageSize: _pageSize);
         out.addAll(l);
         if (l.length >= _pageSize) full = true;
       } catch (_) {}
+      i++;
+      progress?.step('Письма: $i/${acts.length} · страница $page');
     }
     if (_unified) {
       out.sort((a, b) {
@@ -181,6 +189,7 @@ class MessagesNotifier extends StateNotifier<MessagesState> {
       });
     }
     _lastFull = full;
+    progress?.finish('Готово');
     return dedupeMessages(out);
   }
 
@@ -320,7 +329,8 @@ final messagesProvider = StateNotifierProvider<MessagesNotifier, MessagesState>(
   final hub = ref.watch(hubProvider);
   ref.watch(hubRevisionProvider);
   final notifier = MessagesNotifier(service, hub.services, unified, folder,
-      account?.id ?? 'none', size, collect, purge);
+      account?.id ?? 'none', size, collect, purge,
+      progress: ref.read(progressProvider.notifier));
   final ready = unified ? hub.anyConnected : (account != null && service.isConnected);
   if (ready) Future.microtask(notifier.loadInitial);
   return notifier;
