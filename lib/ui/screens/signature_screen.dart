@@ -5,6 +5,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:path_provider/path_provider.dart';
 import '../../models/account.dart';
 import '../../providers/mail_providers.dart';
+import '../../services/cloud_autosync.dart';
 import '../tb_theme.dart';
 
 class SignatureScreen extends ConsumerStatefulWidget {
@@ -54,8 +55,9 @@ class _SignatureScreenState extends ConsumerState<SignatureScreen> {
       ref.read(currentAccountProvider.notifier).state =
           widget.account.copyWith(signature: _text.text.trim(), signatureImage: _image);
     }
+    CloudAutoSync.schedule(ref);
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Подпись сохранена')));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Подпись сохранена — идёт синхронизация')));
       Navigator.pop(context);
     }
   }

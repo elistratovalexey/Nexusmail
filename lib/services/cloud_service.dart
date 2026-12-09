@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../models/account.dart';
@@ -38,7 +39,14 @@ class CloudService {
         'schema': 1,
         'updatedAt': DateTime.now().toUtc().toIso8601String(),
         'note': 'Пароли почтовых аккаунтов не передаются и не хранятся в облаке.',
-        'accounts': accounts.map((a) => a.toCloudJson()).toList(),
+        'accounts': accounts.map((a) {
+          final m = a.toCloudJson();
+          final p = a.signatureImage;
+          m['signatureImage'] = (p.isNotEmpty && File(p).existsSync())
+              ? 'nexusmail-signatures/${a.id}.${p.split('.').last.toLowerCase()}'
+              : '';
+          return m;
+        }).toList(),
       });
 
   static Future<void> upload(CloudConfig c, List<NexusMailAccount> accounts) async {
@@ -65,6 +73,39 @@ class CloudService {
     return list
         .map((e) => NexusMailAccount.fromCloudJson(Map<String, dynamic>.from(e as Map)))
         .toList();
+  }
+
+
+  static Future<void> _mkcol(CloudConfig c, Uri dir) async {
+    try {
+      final req = http.Request('MKCOL', dir)..headers.addAll(_headers(c));
+      await http.Response.fromStream(await req.send()).timeout(const Duration(seconds: 20));
+    } catch (_) {}
+  }
+
+  static Future<void> putBytes(CloudConfig c, String name, List<int> bytes) async {
+    if (!c.isConfigured) throw Exception('Облако не настроено');
+    final uri = resolveFile(c.url, name);
+    if (name.contains('/')) {
+      final parent = uri.replace(path: uri.path.substring(0, uri.path.lastIndexOf('/') + 1));
+      await _mkcol(c, parent);
+    }
+    final h = _headers(c)..['Content-Type'] = 'application/octet-stream';
+    final res = await http.put(uri, headers: h, body: bytes).timeout(const Duration(seconds: 60));
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw Exception('Облако ответило ${res.statusCode} при загрузке $name');
+    }
+  }
+
+  static Future<List<int>?> getBytes(CloudConfig c, String name) async {
+    if (!c.isConfigured) throw Exception('Облако не настроено');
+    final res = await http.get(resolveFile(c.url, name), headers: _headers(c))
+        .timeout(const Duration(seconds: 60));
+    if (res.statusCode == 404) return null;
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw Exception('Облако ответило ${res.statusCode}');
+    }
+    return res.bodyBytes;
   }
 
   static Future<String> test(CloudConfig c) async {

@@ -456,12 +456,14 @@ class AccountsNotifier extends StateNotifier<List<NexusMailAccount>> {
   }
 
   void addAccount(NexusMailAccount a) {
+    a = a.copyWith(updatedAt: DateTime.now());
     state = [...state, a];
     StorageService.saveAccounts(state);
     ContactsStore.syncAccounts([a]);
   }
 
   void upsertAccount(NexusMailAccount a) {
+    a = a.copyWith(updatedAt: DateTime.now());
     final i = state.indexWhere((e) => e.id == a.id);
     state = i >= 0 ? [...state.sublist(0, i), a, ...state.sublist(i + 1)] : [...state, a];
     StorageService.saveAccounts(state);
@@ -482,8 +484,17 @@ class AccountsNotifier extends StateNotifier<List<NexusMailAccount>> {
     for (final c in incoming) {
       final key = c.email.toLowerCase();
       final local = byEmail[key];
-      byEmail[key] = local == null ? c : c.copyWith(id: local.id, password: local.password);
-      changed++;
+      if (local == null) {
+        byEmail[key] = c;
+        changed++;
+      } else if (c.updatedAt.isAfter(local.updatedAt)) {
+        byEmail[key] = c.copyWith(
+          id: local.id,
+          password: local.password,
+          signatureImage: local.signatureImage,
+        );
+        changed++;
+      }
     }
     state = _uniq(byEmail.values.toList());
     StorageService.saveAccounts(state);

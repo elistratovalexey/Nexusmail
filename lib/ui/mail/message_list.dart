@@ -12,6 +12,7 @@ import '../../providers/snooze_providers.dart';
 import '../../services/mail_hub.dart';
 import '../../services/mail_dates.dart';
 import '../../services/rules_engine.dart';
+import '../../services/cloud_autosync.dart';
 import '../../services/desktop_notifier.dart';
 import '../tb_theme.dart';
 import '../components/folder_labels.dart';
@@ -30,6 +31,7 @@ class MessageList extends ConsumerStatefulWidget {
 
 class MessageListState extends ConsumerState<MessageList> {
   Timer? _timer;
+  int _tick = 0;
   final Map<String, Timer> _undoTimers = {};
 
   @override
@@ -48,6 +50,7 @@ class MessageListState extends ConsumerState<MessageList> {
       pr.finish('Готово');
       if (mounted) ref.read(hubRevisionProvider.notifier).state++;
       if (mounted) ref.read(lastSyncProvider.notifier).state = DateTime.now();
+      await CloudAutoSync.pull(ref);
       final n = await ref.read(outboxProvider.notifier).flush(ref);
       if (n > 0 && mounted) toast(context, 'Отправлено из исходящих: $n');
     });
@@ -59,6 +62,8 @@ class MessageListState extends ConsumerState<MessageList> {
     _timer?.cancel();
     if (sec <= 0) return;
     _timer = Timer.periodic(Duration(seconds: sec), (_) async {
+      _tick++;
+      if (_tick % 5 == 0) { await CloudAutoSync.syncNow(ref); }
       final sent = await ref.read(outboxProvider.notifier).flush(ref);
       if (sent > 0 && mounted) toast(context, 'Отправлено из исходящих: $sent');
       final folder = ref.read(selectedFolderPathProvider);
@@ -273,6 +278,7 @@ Future<void> _delete(List<MimeMessage> msgs, {bool confirm = false}) async {
       await ref.read(hubProvider).sync(ref.read(accountsProvider),
           primary: ref.read(mailServiceProvider), currentId: ref.read(currentAccountProvider)?.id);
       if (mounted) ref.read(hubRevisionProvider.notifier).state++;
+      CloudAutoSync.schedule(ref);
     });
 
     final state = ref.watch(messagesProvider);

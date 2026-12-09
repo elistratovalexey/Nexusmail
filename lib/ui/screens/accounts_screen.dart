@@ -10,6 +10,7 @@ import '../../models/account.dart';
 import '../../providers/mail_providers.dart';
 import '../../providers/settings_providers.dart';
 import '../../services/cloud_service.dart';
+import '../../services/cloud_autosync.dart';
 import 'add_account_screen.dart';
 import 'settings_screen.dart';
 
@@ -206,6 +207,7 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
     final current = ref.watch(currentAccountProvider);
     final s = ref.watch(settingsProvider);
     final cs = Theme.of(context).colorScheme;
+    final syncState = ref.watch(cloudSyncStateProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -266,6 +268,15 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
               icon: const Icon(Icons.cloud_download),
               label: const Text('Загрузить'),
             ),
+            FilledButton.tonalIcon(
+              onPressed: _busy ? null : () async {
+                setState(() => _busy = true);
+                await CloudAutoSync.syncNow(ref);
+                if (mounted) setState(() => _busy = false);
+              },
+              icon: const Icon(Icons.sync),
+              label: const Text('Синхронизировать сейчас'),
+            ),
             OutlinedButton.icon(
               onPressed: (_busy || accounts.isEmpty) ? null : _exportSecrets,
               icon: const Icon(Icons.key_outlined),
@@ -285,6 +296,11 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
             ),
           ]),
           const SizedBox(height: 8),
+          if (syncState.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text(syncState, style: TextStyle(fontSize: 12, color: cs.primary)),
+            ),
           Text('В облако уходит всё, кроме паролей. Пароли можно выгрузить отдельным зашифрованным файлом на устройство.',
               style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
           const SizedBox(height: 16),
