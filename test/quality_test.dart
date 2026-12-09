@@ -7,7 +7,8 @@ import 'package:nexusmail/services/mime_builder.dart';
 
 NexusMailAccount acc(String email, {String pass = 'p', DateTime? at}) => NexusMailAccount(
       id: email, name: 'N', email: email, imapHost: 'i', imapPort: 993,
-      smtpHost: 's', smtpPort: 465, username: email, password: pass, updatedAt: at,
+      smtpHost: 's', smtpPort: 465, username: email, password: pass,
+      updatedAtMs: at?.millisecondsSinceEpoch ?? 0,
     );
 
 void main() {
