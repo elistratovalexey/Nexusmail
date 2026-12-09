@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../services/draft_autosave.dart';
@@ -383,7 +384,15 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
   @override
   Widget build(BuildContext context) {
     final busy = _sending || _saving;
-    return PopScope(
+    return CallbackShortcuts(
+      bindings: <ShortcutActivator, VoidCallback>{
+        LogicalKeySet(LogicalKeyboardKey.control, LogicalKeyboardKey.enter): () { if (!_sending) _send(); },
+        LogicalKeySet(LogicalKeyboardKey.control, LogicalKeyboardKey.shift, LogicalKeyboardKey.enter): () { if (!_sending) _sendLater(); },
+        LogicalKeySet(LogicalKeyboardKey.control, LogicalKeyboardKey.keyS): () { if (!_sending) _saveDraft(); },
+      },
+      child: Focus(
+        autofocus: false,
+        child: PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, result) async {
         if (didPop) return;
@@ -406,4 +415,6 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
         if (v == 'drop') { await DraftAutosave.clear(); if (mounted) Navigator.pop(context); }
       },
       child: Scaffold(,
+    ),
+      ),
     )

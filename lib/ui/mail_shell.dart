@@ -15,6 +15,7 @@ import 'screens/snoozed_screen.dart';
 import 'screens/outbox_screen.dart';
 import 'screens/contacts_screen.dart';
 import 'screens/settings_screen.dart';
+import 'screens/shortcuts_screen.dart';
 import 'components/mobile_spaces_bar.dart';
 import 'components/top_bar.dart';
 import 'components/status_bar.dart';
@@ -130,6 +131,7 @@ class AdaptiveMailList extends ConsumerWidget {
                 case 'rules': w = const RulesScreen(); break;
                 case 'accounts': w = const AccountsScreen(); break;
                 case 'backup': w = const BackupScreen(); break;
+                case 'keys': showShortcuts(context); return;
                 default: w = const SettingsScreen();
               }
               Navigator.push(context, MaterialPageRoute(builder: (_) => w));
@@ -142,6 +144,7 @@ class AdaptiveMailList extends ConsumerWidget {
               PopupMenuItem(value: 'accounts', child: Text('Аккаунты')),
               PopupMenuItem(value: 'backup', child: Text('Резервная копия')),
               PopupMenuDivider(),
+              PopupMenuItem(value: 'keys', child: Text('Сочетания клавиш')),
               PopupMenuItem(value: 'settings', child: Text('Настройки')),
             ],
           ),

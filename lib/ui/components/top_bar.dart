@@ -5,6 +5,7 @@ import '../../providers/settings_providers.dart';
 import '../tb_theme.dart';
 import 'folder_labels.dart';
 import '../screens/search_screen.dart';
+import '../screens/shortcuts_screen.dart';
 
 class TopBar extends ConsumerWidget {
   const TopBar({super.key});
@@ -48,6 +49,12 @@ class TopBar extends ConsumerWidget {
             PopupMenuItem(value: 'classic', child: Text('Классическая: письмо под списком')),
             PopupMenuItem(value: 'list', child: Text('Только список')),
           ],
+        ),
+        IconButton(
+          tooltip: 'Сочетания клавиш (?)',
+          iconSize: 17,
+          icon: const Icon(Icons.keyboard_outlined),
+          onPressed: () => showShortcuts(context),
         ),
         IconButton(
           tooltip: 'Получить почту (F5)',

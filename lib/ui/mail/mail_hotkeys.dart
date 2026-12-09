@@ -3,8 +3,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:enough_mail/enough_mail.dart';
 import '../../providers/mail_providers.dart';
+import '../../providers/snooze_providers.dart';
 import '../../providers/ui_providers.dart';
 import '../screens/compose_screen.dart';
+import '../screens/search_screen.dart';
+import '../screens/shortcuts_screen.dart';
 
 MimeMessage? currentMessage(WidgetRef ref) => ref.read(selectedMessageProvider);
 
@@ -70,6 +73,30 @@ Map<ShortcutActivator, VoidCallback> globalKeys(BuildContext context, WidgetRef 
     LogicalKeySet(LogicalKeyboardKey.control, LogicalKeyboardKey.shift, LogicalKeyboardKey.keyK): () =>
         ref.read(filterFocusProvider).requestFocus(),
     const SingleActivator(LogicalKeyboardKey.f5): () => ref.read(messagesProvider.notifier).refresh(),
+    const SingleActivator(LogicalKeyboardKey.f1): () => showShortcuts(context),
+    LogicalKeySet(LogicalKeyboardKey.shift, LogicalKeyboardKey.slash): () => showShortcuts(context),
+    LogicalKeySet(LogicalKeyboardKey.control, LogicalKeyboardKey.keyF): () =>
+        ref.read(filterFocusProvider).requestFocus(),
+    LogicalKeySet(LogicalKeyboardKey.control, LogicalKeyboardKey.shift, LogicalKeyboardKey.keyF): () =>
+        open(const SearchScreen()),
+    LogicalKeySet(LogicalKeyboardKey.control, LogicalKeyboardKey.digit1): () {
+      ref.read(unifiedProvider.notifier).state = true;
+      ref.read(unreadOnlyProvider.notifier).state = false;
+      ref.read(starredOnlyProvider.notifier).state = false;
+      ref.read(todayOnlyProvider.notifier).state = false;
+    },
+    LogicalKeySet(LogicalKeyboardKey.control, LogicalKeyboardKey.digit2): () {
+      ref.read(unifiedProvider.notifier).state = true;
+      ref.read(unreadOnlyProvider.notifier).state = true;
+    },
+    LogicalKeySet(LogicalKeyboardKey.control, LogicalKeyboardKey.digit3): () {
+      ref.read(unifiedProvider.notifier).state = true;
+      ref.read(starredOnlyProvider.notifier).state = true;
+    },
+    LogicalKeySet(LogicalKeyboardKey.control, LogicalKeyboardKey.digit4): () {
+      ref.read(unifiedProvider.notifier).state = true;
+      ref.read(todayOnlyProvider.notifier).state = true;
+    },
     const SingleActivator(LogicalKeyboardKey.escape): () =>
         ref.read(selectedMessageProvider.notifier).state = null,
   };

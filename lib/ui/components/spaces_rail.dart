@@ -10,6 +10,7 @@ import '../screens/rules_screen.dart';
 import '../screens/accounts_screen.dart';
 import '../screens/backup_screen.dart';
 import '../screens/settings_screen.dart';
+import '../screens/shortcuts_screen.dart';
 
 class SpacesRail extends ConsumerWidget {
   const SpacesRail({super.key});
@@ -72,6 +73,7 @@ class SpacesRail extends ConsumerWidget {
         item(Icons.people_outline, 'Аккаунты', () => go(const AccountsScreen())),
         item(Icons.backup_outlined, 'Резервная копия', () => go(const BackupScreen())),
         const Spacer(),
+        item(Icons.keyboard_outlined, 'Сочетания клавиш', () => showShortcuts(context)),
         item(Icons.settings_outlined, 'Настройки', () => go(const SettingsScreen())),
         const SizedBox(height: 8),
       ]),
