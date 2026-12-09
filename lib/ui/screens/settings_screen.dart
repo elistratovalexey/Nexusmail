@@ -348,6 +348,33 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               onChanged: (v) => n.update(s.copyWith(renderHtml: v)),
             ),
           ),
+          const SizedBox(height: 16),
+          Card(
+            child: Column(children: [
+              ListTile(
+                leading: const Icon(Icons.notifications_none),
+                title: const Text('Разрешить уведомления Android'),
+                subtitle: const Text('Запрос системного разрешения и создание канала «Новые письма»'),
+                trailing: FilledButton.tonal(
+                  onPressed: () async {
+                    await DesktopNotifier.androidRequest();
+                    final on = await DesktopNotifier.androidEnabled();
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                          content: Text(on ? 'Уведомления разрешены' : 'Разрешение не выдано — откройте системные настройки')));
+                    }
+                  },
+                  child: const Text('Запросить'),
+                ),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: const Icon(Icons.settings_applications_outlined),
+                title: const Text('Системные настройки уведомлений'),
+                onTap: () => DesktopNotifier.androidSettings(),
+              ),
+            ]),
+          ),
           Card(
             child: ListTile(
               leading: const Icon(Icons.system_update),

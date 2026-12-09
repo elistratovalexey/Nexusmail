@@ -1,8 +1,27 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/services.dart';
 
 class DesktopNotifier {
-  static bool get supported => Platform.isLinux || Platform.isWindows || Platform.isMacOS;
+  static const _ch = MethodChannel('nexusmail/notifications');
+
+  static bool get supported =>
+      Platform.isLinux || Platform.isWindows || Platform.isMacOS || Platform.isAndroid;
+
+  static Future<bool> androidEnabled() async {
+    if (!Platform.isAndroid) return true;
+    try { return await _ch.invokeMethod<bool>('areEnabled') ?? false; } catch (_) { return false; }
+  }
+
+  static Future<void> androidRequest() async {
+    if (!Platform.isAndroid) return;
+    try { await _ch.invokeMethod('requestPermission'); } catch (_) {}
+  }
+
+  static Future<void> androidSettings() async {
+    if (!Platform.isAndroid) return;
+    try { await _ch.invokeMethod('openSettings'); } catch (_) {}
+  }
 
   static String _esc(String s) => s.replaceAll('"', "'").replaceAll('\n', ' · ');
 
@@ -14,6 +33,9 @@ class DesktopNotifier {
 
   static Future<bool> send(String title, String body) async {
     try {
+      if (Platform.isAndroid) {
+        return await _ch.invokeMethod<bool>('show', {'title': title, 'body': body}) ?? false;
+      }
       if (Platform.isLinux) {
         final r = await Process.run('notify-send', ['-a', 'NexusMail', '-i', 'nexusmail', title, body]);
         return r.exitCode == 0;

@@ -339,6 +339,8 @@ class MailService {
     required String body,
     List<OutgoingAttachment> attachments = const [],
     String? inReplyTo,
+    String signatureText = '',
+    String signatureImagePath = '',
   }) async {
     if (!isConnected || _currentAccount == null) throw Exception('Not connected');
     final msg = await MimeComposer.build(
@@ -350,6 +352,8 @@ class MailService {
       body: body,
       files: attachments,
       inReplyTo: inReplyTo,
+      signatureText: signatureText,
+      signatureImagePath: signatureImagePath,
     );
     await _client!.sendMessage(msg);
   }

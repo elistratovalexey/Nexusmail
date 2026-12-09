@@ -79,7 +79,10 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
     if ((widget.initialBody ?? '').isNotEmpty) {
       _body.text = '${widget.initialBody}\n';
     }
-    final sig = ref.read(settingsProvider).signature.trim();
+    final acc = ref.read(currentAccountProvider);
+    final sig = (acc?.signature.trim().isNotEmpty ?? false)
+        ? acc!.signature.trim()
+        : ref.read(settingsProvider).signature.trim();
     final sigBlock = sig.isEmpty ? '' : '\n\n-- \n$sig';
     final d = widget.draft;
     final o = widget.original;

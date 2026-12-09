@@ -9,6 +9,8 @@ class NexusMailAccount {
   final String username;
   final String password;
   final bool useSSL;
+  final String signature;
+  final String signatureImage;
 
   const NexusMailAccount({
     required this.id,
@@ -21,6 +23,8 @@ class NexusMailAccount {
     required this.username,
     required this.password,
     this.useSSL = true,
+    this.signature = '',
+    this.signatureImage = '',
   });
 
   bool get needsPassword => password.isEmpty;
@@ -36,6 +40,8 @@ class NexusMailAccount {
     String? username,
     String? password,
     bool? useSSL,
+    String? signature,
+    String? signatureImage,
   }) =>
       NexusMailAccount(
         id: id ?? this.id,
@@ -48,6 +54,8 @@ class NexusMailAccount {
         username: username ?? this.username,
         password: password ?? this.password,
         useSSL: useSSL ?? this.useSSL,
+        signature: signature ?? this.signature,
+        signatureImage: signatureImage ?? this.signatureImage,
       );
 
   Map<String, dynamic> toJson() => {
@@ -61,11 +69,14 @@ class NexusMailAccount {
         'username': username,
         'password': password,
         'useSSL': useSSL,
+        'signature': signature,
+        'signatureImage': signatureImage,
       };
 
   Map<String, dynamic> toCloudJson() {
     final m = toJson();
     m.remove('password');
+    m.remove('signatureImage');
     return m;
   }
 
@@ -80,6 +91,8 @@ class NexusMailAccount {
         username: (j['username'] ?? '') as String,
         password: (j['password'] ?? '') as String,
         useSSL: (j['useSSL'] ?? true) as bool,
+        signature: (j['signature'] ?? '') as String,
+        signatureImage: (j['signatureImage'] ?? '') as String,
       );
 
   factory NexusMailAccount.fromCloudJson(Map<String, dynamic> j) =>

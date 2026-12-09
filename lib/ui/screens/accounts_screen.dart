@@ -1,4 +1,9 @@
 import 'package:flutter/material.dart';
+import 'signature_screen.dart';
+import '../../services/secrets_vault.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:file_selector/file_selector.dart';
+import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../models/account.dart';
@@ -24,6 +29,94 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
 
   void _toast(String t) {
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
+  }
+
+  Future<String?> _askPass(String title, {bool confirm = false}) async {
+    final c1 = TextEditingController();
+    final c2 = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: c1, obscureText: true, autofocus: true,
+              decoration: const InputDecoration(labelText: 'Парольная фраза')),
+          if (confirm) ...[
+            const SizedBox(height: 10),
+            TextField(controller: c2, obscureText: true,
+                decoration: const InputDecoration(labelText: 'Повторите фразу')),
+          ],
+          const SizedBox(height: 10),
+          const Text('Файл шифруется AES-256-GCM. Без фразы восстановить пароли невозможно.',
+              style: TextStyle(fontSize: 12)),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Отмена')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Продолжить')),
+        ],
+      ),
+    );
+    if (ok != true) return null;
+    final a = c1.text;
+    if (a.length < 6) { _toast('Фраза слишком короткая (минимум 6 символов)'); return null; }
+    if (confirm && a != c2.text) { _toast('Фразы не совпадают'); return null; }
+    return a;
+  }
+
+  Future<void> _exportSecrets() async {
+    final pass = await _askPass('Защитите файл паролей', confirm: true);
+    if (pass == null) return;
+    setState(() => _busy = true);
+    try {
+      final body = SecretsVault.encrypt(ref.read(accountsProvider), pass);
+      final name = 'nexusmail-secrets-${DateTime.now().toIso8601String().substring(0, 10)}.json';
+      if (Platform.isAndroid || Platform.isIOS) {
+        final dir = await getTemporaryDirectory();
+        final f = File('${dir.path}${Platform.pathSeparator}$name');
+        await f.writeAsString(body, flush: true);
+        await Share.shareXFiles([XFile(f.path)], text: 'Зашифрованные пароли NexusMail');
+      } else {
+        final loc = await getSaveLocation(suggestedName: name);
+        if (loc == null) { _toast('Сохранение отменено'); return; }
+        await File(loc.path).writeAsString(body, flush: true);
+        _toast('Сохранено: ${loc.path}');
+      }
+    } catch (e) {
+      _toast('Ошибка: $e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _importSecrets() async {
+    final x = await openFile();
+    if (x == null) return;
+    final pass = await _askPass('Введите фразу файла паролей');
+    if (pass == null) return;
+    setState(() => _busy = true);
+    try {
+      final rows = SecretsVault.decrypt(await x.readAsString(), pass);
+      var n = 0;
+      for (final r in rows) {
+        final email = (r['email'] ?? '').toLowerCase();
+        for (final a in ref.read(accountsProvider)) {
+          if (a.email.toLowerCase() == email) {
+            ref.read(accountsProvider.notifier).upsertAccount(
+                a.copyWith(password: r['password'] ?? a.password, username: r['username'] ?? a.username));
+            n++;
+            break;
+          }
+        }
+      }
+      await ref.read(hubProvider).sync(ref.read(accountsProvider),
+          primary: ref.read(mailServiceProvider), currentId: ref.read(currentAccountProvider)?.id);
+      ref.read(hubRevisionProvider.notifier).state++;
+      _toast('Пароли восстановлены для аккаунтов: $n');
+    } catch (e) {
+      _toast('Не удалось расшифровать: $e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _upload() async {
@@ -174,6 +267,16 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
               label: const Text('Загрузить'),
             ),
             OutlinedButton.icon(
+              onPressed: (_busy || accounts.isEmpty) ? null : _exportSecrets,
+              icon: const Icon(Icons.key_outlined),
+              label: const Text('Выгрузить пароли'),
+            ),
+            OutlinedButton.icon(
+              onPressed: _busy ? null : _importSecrets,
+              icon: const Icon(Icons.key_off_outlined),
+              label: const Text('Загрузить пароли'),
+            ),
+            OutlinedButton.icon(
               onPressed: accounts.isEmpty
                   ? null
                   : () => Share.share(CloudService.encode(accounts)),
@@ -182,7 +285,7 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
             ),
           ]),
           const SizedBox(height: 8),
-          Text('В облако уходит всё, кроме паролей: имя, email, серверы, порты, логин, SSL.',
+          Text('В облако уходит всё, кроме паролей. Пароли можно выгрузить отдельным зашифрованным файлом на устройство.',
               style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
           const SizedBox(height: 16),
           if (accounts.isEmpty)
@@ -223,6 +326,11 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                           context, MaterialPageRoute(builder: (_) => AddAccountScreen(existing: a))),
                       icon: const Icon(Icons.edit),
                       label: const Text('Изменить'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SignatureScreen(account: a))),
+                      icon: const Icon(Icons.draw_outlined),
+                      label: const Text('Подпись'),
                     ),
                     OutlinedButton.icon(
                       onPressed: () => _delete(a),
