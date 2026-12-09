@@ -8,6 +8,14 @@ import 'mail/mail_hotkeys.dart';
 import 'mail/message_list.dart';
 import 'components/spaces_rail.dart';
 import 'components/folder_pane.dart';
+import 'screens/backup_screen.dart';
+import 'screens/accounts_screen.dart';
+import 'screens/rules_screen.dart';
+import 'screens/snoozed_screen.dart';
+import 'screens/outbox_screen.dart';
+import 'screens/contacts_screen.dart';
+import 'screens/settings_screen.dart';
+import 'components/mobile_spaces_bar.dart';
 import 'components/top_bar.dart';
 import 'components/status_bar.dart';
 import 'components/welcome_screen.dart';
@@ -104,9 +112,48 @@ class AdaptiveMailList extends ConsumerWidget {
             icon: const Icon(Icons.edit_outlined),
             onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ComposeScreen())),
           ),
+          IconButton(
+            tooltip: 'Настройки',
+            icon: const Icon(Icons.settings_outlined),
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen())),
+          ),
+          PopupMenuButton<String>(
+            tooltip: 'Разделы',
+            icon: const Icon(Icons.more_vert),
+            color: Tb.surface(context),
+            onSelected: (v) {
+              Widget w;
+              switch (v) {
+                case 'contacts': w = const ContactsScreen(); break;
+                case 'outbox': w = const OutboxScreen(); break;
+                case 'snoozed': w = const SnoozedScreen(); break;
+                case 'rules': w = const RulesScreen(); break;
+                case 'accounts': w = const AccountsScreen(); break;
+                case 'backup': w = const BackupScreen(); break;
+                default: w = const SettingsScreen();
+              }
+              Navigator.push(context, MaterialPageRoute(builder: (_) => w));
+            },
+            itemBuilder: (ctx) => const [
+              PopupMenuItem(value: 'contacts', child: Text('Адресная книга')),
+              PopupMenuItem(value: 'outbox', child: Text('Исходящие')),
+              PopupMenuItem(value: 'snoozed', child: Text('Отложенные')),
+              PopupMenuItem(value: 'rules', child: Text('Правила')),
+              PopupMenuItem(value: 'accounts', child: Text('Аккаунты')),
+              PopupMenuItem(value: 'backup', child: Text('Резервная копия')),
+              PopupMenuDivider(),
+              PopupMenuItem(value: 'settings', child: Text('Настройки')),
+            ],
+          ),
         ],
       ),
-      drawer: Drawer(backgroundColor: Tb.pane(context), child: const FolderPane()),
+      drawer: Drawer(
+        backgroundColor: Tb.pane(context),
+        child: Column(children: [
+          const Expanded(child: FolderPane()),
+          const MobileSpacesBar(),
+        ]),
+      ),
       body: const MessageList(),
       bottomNavigationBar: const StatusBar(),
     );
