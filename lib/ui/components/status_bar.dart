@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/mail_providers.dart';
 import '../../providers/progress_providers.dart';
 import '../tb_theme.dart';
+import '../screens/diagnostics_screen.dart';
 
 class StatusBar extends ConsumerWidget {
   const StatusBar({super.key});
@@ -23,7 +24,9 @@ class StatusBar extends ConsumerWidget {
     final accent = Tb.accent(context);
     final compact = MediaQuery.of(context).size.width < 760;
 
-    return SafeArea(
+    return GestureDetector(
+      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DiagnosticsScreen())),
+      child: SafeArea(
       top: false,
       left: false,
       right: false,
@@ -103,6 +106,7 @@ class StatusBar extends ConsumerWidget {
           ),
         ]),
       ),
+    ),
     );
   }
 }

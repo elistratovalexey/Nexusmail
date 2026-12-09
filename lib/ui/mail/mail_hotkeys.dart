@@ -74,3 +74,18 @@ Map<ShortcutActivator, VoidCallback> globalKeys(BuildContext context, WidgetRef 
         ref.read(selectedMessageProvider.notifier).state = null,
   };
 }
+
+void stepUnread(WidgetRef ref) {
+  final list = ref.read(visibleMessagesProvider);
+  if (list.isEmpty) return;
+  final cur = currentMessage(ref);
+  final start = cur == null ? -1 : list.indexWhere((e) => msgKey(e) == msgKey(cur));
+  for (var k = 1; k <= list.length; k++) {
+    final i = (start + k) % list.length;
+    if (!list[i].isSeen) {
+      ref.read(selectedMessageProvider.notifier).state = list[i];
+      ref.read(messagesProvider.notifier).markSeenBulk({msgKey(list[i])}, true);
+      return;
+    }
+  }
+}

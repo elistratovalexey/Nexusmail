@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/mail_providers.dart';
 import '../providers/settings_providers.dart';
 import 'cloud_service.dart';
+import 'app_log.dart';
 import 'contacts_sync.dart';
 import 'rules_sync.dart';
 import 'signature_sync.dart';
@@ -45,6 +46,7 @@ class CloudAutoSync {
           'Синхронизировано ${DateTime.now().hour.toString().padLeft(2, '0')}:'
           '${DateTime.now().minute.toString().padLeft(2, '0')}';
     } catch (e) {
+      AppLog.add('cloud', '$e');
       ref.read(cloudSyncStateProvider.notifier).state = 'Ошибка синхронизации: $e';
     } finally {
       _busy = false;
@@ -79,6 +81,7 @@ class CloudAutoSync {
           'Синхронизировано ${DateTime.now().hour.toString().padLeft(2, '0')}:'
           '${DateTime.now().minute.toString().padLeft(2, '0')}';
     } catch (e) {
+      AppLog.add('cloud', '$e');
       ref.read(cloudSyncStateProvider.notifier).state = 'Ошибка синхронизации: $e';
     } finally {
       suspended = false;

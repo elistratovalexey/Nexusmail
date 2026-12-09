@@ -253,6 +253,7 @@ Future<void> _delete(List<MimeMessage> msgs, {bool confirm = false}) async {
       const SingleActivator(LogicalKeyboardKey.keyS): () { final m = cur(); if (m != null) _flag([m], !m.isFlagged); },
       const SingleActivator(LogicalKeyboardKey.keyA): () { final m = cur(); if (m != null) _archive([m]); },
       const SingleActivator(LogicalKeyboardKey.keyJ): () { final m = cur(); if (m != null) _junk([m]); },
+      const SingleActivator(LogicalKeyboardKey.space): () => stepUnread(ref),
       const SingleActivator(LogicalKeyboardKey.keyF): () => stepMessage(ref, 1),
       const SingleActivator(LogicalKeyboardKey.keyB): () => stepMessage(ref, -1),
       const SingleActivator(LogicalKeyboardKey.escape): () => exitSelection(ref),
@@ -337,6 +338,7 @@ Future<void> _delete(List<MimeMessage> msgs, {bool confirm = false}) async {
       return InkWell(
         onTap: () => selection ? _toggle(m) : _openMessage(m, folder),
         onLongPress: () => _toggle(m),
+        onDoubleTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => MessageViewScreen(message: m, folderPath: folder))),
         onSecondaryTapDown: (d) => _contextMenu(m, d.globalPosition),
         child: Container(
           margin: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),

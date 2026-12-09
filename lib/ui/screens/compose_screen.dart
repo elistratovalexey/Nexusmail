@@ -383,110 +383,27 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
   @override
   Widget build(BuildContext context) {
     final busy = _sending || _saving;
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(_title),
-        actions: [
-          IconButton(
-            tooltip: 'Отправить позже',
-            icon: const Icon(Icons.schedule_send_outlined),
-            onPressed: busy ? null : _sendLater,
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) async {
+        if (didPop) return;
+        final dirty = _body.text.trim().isNotEmpty || _to.text.trim().isNotEmpty || _subject.text.trim().isNotEmpty;
+        if (!dirty) { Navigator.pop(context); return; }
+        final v = await showDialog<String>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Черновик не отправлен'),
+            content: const Text('Сохранить письмо в черновики перед выходом?'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, 'cancel'), child: const Text('Отмена')),
+              TextButton(onPressed: () => Navigator.pop(ctx, 'drop'), child: const Text('Отбросить')),
+              FilledButton(onPressed: () => Navigator.pop(ctx, 'save'), child: const Text('Сохранить')),
+            ],
           ),
-          IconButton(
-            tooltip: 'Шаблоны',
-            icon: const Icon(Icons.bolt_outlined),
-            onPressed: busy ? null : _pickTemplate,
-          ),
-          IconButton(
-            tooltip: 'Прикрепить файлы',
-            icon: const Icon(Icons.attach_file),
-            onPressed: busy ? null : _pick,
-          ),
-          IconButton(
-            tooltip: 'Сохранить черновик',
-            icon: _saving
-                ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                : const Icon(Icons.save_outlined),
-            onPressed: busy ? null : _saveDraft,
-          ),
-          IconButton(
-            tooltip: 'Отправить',
-            icon: _sending
-                ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                : const Icon(Icons.send),
-            onPressed: busy ? null : _send,
-          ),
-        ],
-      ),
-      body: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(children: [
-          RecipientField(controller: _to, label: 'Кому', onBook: () => _pickContacts(_to), onChanged: (_) => _scheduleAutosave()),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton.icon(
-              onPressed: () => setState(() => _showCopies = !_showCopies),
-              icon: Icon(_showCopies ? Icons.expand_less : Icons.expand_more),
-              label: Text(_showCopies ? 'Скрыть копии' : 'Копия / скрытая копия'),
-            ),
-          ),
-          if (_showCopies) ...[
-            RecipientField(controller: _cc, label: 'Копия (CC)', onBook: () => _pickContacts(_cc), onChanged: (_) => _scheduleAutosave()),
-            const SizedBox(height: 12),
-            RecipientField(controller: _bcc, label: 'Скрытая копия (BCC)', onBook: () => _pickContacts(_bcc), onChanged: (_) => _scheduleAutosave()),
-            const SizedBox(height: 12),
-          ],
-          if (_isReply)
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Ответить всем'),
-              subtitle: const Text('Включить всех получателей оригинала'),
-              value: _replyAll,
-              onChanged: (v) => setState(() => _replyAll = v),
-            ),
-          TextField(controller: _subject, onChanged: (_) => _scheduleAutosave(), decoration: const InputDecoration(labelText: 'Тема', border: OutlineInputBorder())),
-          const SizedBox(height: 12),
-          if (_files.isNotEmpty) ...[
-            Align(alignment: Alignment.centerLeft, child: Text('Вложения: ${_files.length}', style: const TextStyle(fontSize: 12, color: Colors.grey))),
-            const SizedBox(height: 6),
-            SizedBox(
-              height: 44,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                children: _files.map((f) => Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: InputChip(
-                    avatar: const Icon(Icons.insert_drive_file, size: 16),
-                    label: Text('${f.name} · ${_sz(f.size)}'),
-                    onDeleted: () => setState(() => _files.remove(f)),
-                  ),
-                )).toList(),
-              ),
-            ),
-            const SizedBox(height: 10),
-          ],
-          Expanded(
-            child: TextField(
-              controller: _body,
-              maxLines: null,
-              expands: true,
-              textAlignVertical: TextAlignVertical.top,
-              decoration: const InputDecoration(labelText: 'Текст письма', border: OutlineInputBorder(), alignLabelWithHint: true),
-            ),
-          ),
-        ]),
-      ),
-    );
-  }
-
-  @override
-  void dispose() {
-    _autosave?.cancel();
-    _to.dispose();
-    _cc.dispose();
-    _bcc.dispose();
-    _subject.dispose();
-    _body.dispose();
-    super.dispose();
-  }
-}
+        );
+        if (!mounted) return;
+        if (v == 'save') { await _saveDraft(); return; }
+        if (v == 'drop') { await DraftAutosave.clear(); if (mounted) Navigator.pop(context); }
+      },
+      child: Scaffold(,
+    )

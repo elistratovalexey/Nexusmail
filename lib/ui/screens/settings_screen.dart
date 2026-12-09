@@ -12,6 +12,7 @@ import 'contacts_screen.dart';
 import 'rules_screen.dart';
 import 'outbox_screen.dart';
 import 'backup_screen.dart';
+import 'diagnostics_screen.dart';
 import 'templates_screen.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -374,6 +375,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 onTap: () => DesktopNotifier.androidSettings(),
               ),
             ]),
+          ),
+          const SizedBox(height: 16),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.monitor_heart_outlined),
+              title: const Text('Диагностика и журнал'),
+              subtitle: const Text('События подключения, синхронизации и ошибки; отчёт для поддержки'),
+              trailing: FilledButton.tonal(
+                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DiagnosticsScreen())),
+                child: const Text('Открыть'),
+              ),
+            ),
           ),
           Card(
             child: ListTile(

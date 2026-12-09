@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:enough_mail/enough_mail.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -137,7 +138,12 @@ class MessagesNotifier extends StateNotifier<MessagesState> {
   String? get _path => _unified ? null : _folder;
   String get _cacheAccount => _unified ? 'ALL' : _accountId;
 
-  void _persist(List<MimeMessage> list) {
+  void _persist(List<MimeMessage> list, {bool now = false}) {
+    _cacheTimer?.cancel();
+    if (!now) {
+      _cacheTimer = Timer(const Duration(milliseconds: 900), () => _persist(list, now: true));
+      return;
+    }
     if (_collect && list.isNotEmpty) {
       final pairs = <List<String>>[];
       for (final m in list) {
@@ -195,6 +201,7 @@ Future<List<MimeMessage>> _fetch(int page) async {
 
   bool _lastFull = false;
   bool _fetching = false;
+  Timer? _cacheTimer;
 
   Future<void> loadInitial() async {
     if (!mounted || _fetching) return;
@@ -291,7 +298,7 @@ Future<List<MimeMessage>> _fetch(int page) async {
     final items = state.items.where((e) => !keys.contains(msgKey(e))).toList();
     final cached = state.cached.where((c) => !keys.contains('${c.account}|${c.uid}')).toList();
     state = state.copyWith(items: items, cached: cached);
-    _persist(items);
+    _persist(items, now: true);
     if (_purge) {
       for (final m in removed) {
         MessageStore.remove(accountOf(m) ?? _accountId, _path, MessageStore.msgId(m));
@@ -313,6 +320,12 @@ Future<List<MimeMessage>> _fetch(int page) async {
     }
     state = state.copyWith(items: [...state.items]);
     _persist(state.items);
+  }
+
+  @override
+  void dispose() {
+    _cacheTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> refresh() => loadInitial();
