@@ -9,6 +9,7 @@ import '../../providers/ui_providers.dart';
 import '../../providers/outbox_providers.dart';
 import '../../providers/progress_providers.dart';
 import '../../providers/snooze_providers.dart';
+import '../../providers/calendar_providers.dart';
 import '../../services/mail_hub.dart';
 import '../../services/mail_dates.dart';
 import '../../services/rules_engine.dart';
@@ -32,6 +33,7 @@ class MessageList extends ConsumerStatefulWidget {
 class MessageListState extends ConsumerState<MessageList> {
   Timer? _timer;
   int _tick = 0;
+  final Set<String> _reminded = {};
   final Map<String, Timer> _undoTimers = {};
 
   @override
@@ -70,6 +72,17 @@ class MessageListState extends ConsumerState<MessageList> {
       final isInbox = folder == null || folder.toUpperCase() == 'INBOX';
       final notifier = ref.read(messagesProvider.notifier);
       final before = ref.read(messagesProvider).items.map(msgKey).toSet();
+      for (final e in ref.read(calEventsProvider)) {
+        if (e.reminderMinutes < 0) continue;
+        final fire = e.start.subtract(Duration(minutes: e.reminderMinutes));
+        final delta = DateTime.now().difference(fire);
+        if (delta.inSeconds >= 0 && delta.inMinutes < 2 && !_reminded.contains(e.id)) {
+          _reminded.add(e.id);
+          await DesktopNotifier.send('Скоро: ${e.title}',
+              '${e.start.hour.toString().padLeft(2, '0')}:${e.start.minute.toString().padLeft(2, '0')}'
+              '${e.location.isEmpty ? "" : " · ${e.location}"}');
+        }
+      }
       final due = await ref.read(snoozeProvider.notifier).collectDue();
       if (due.isNotEmpty && mounted) {
         toast(context, 'Вернулись отложенные: ${due.length}');

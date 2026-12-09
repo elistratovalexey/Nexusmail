@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/contact.dart';
 import '../../providers/contacts_providers.dart';
+import '../../providers/calendar_providers.dart';
+import '../../models/calendar_event.dart';
 import '../../services/file_opener.dart';
 import '../../services/mail_dates.dart';
 import '../../services/message_store.dart';
@@ -146,6 +148,26 @@ class _SmartCardsState extends ConsumerState<SmartCards> {
           Wrap(spacing: 8, runSpacing: 8, children: [
             FilledButton.icon(onPressed: () => _replyEvent(true), icon: const Icon(Icons.check, size: 15), label: const Text('Принять')),
             OutlinedButton.icon(onPressed: () => _replyEvent(false), icon: const Icon(Icons.close, size: 15), label: const Text('Отклонить')),
+            OutlinedButton.icon(
+              onPressed: () async {
+                final ev = CalEvent(
+                  id: 'ics_${DateTime.now().microsecondsSinceEpoch}',
+                  bookId: 'mail',
+                  title: e.summary,
+                  start: e.start ?? DateTime.now(),
+                  end: e.end ?? (e.start ?? DateTime.now()).add(const Duration(hours: 1)),
+                  location: e.location,
+                  organizer: e.organizer,
+                  reminderMinutes: 10,
+                  updatedAt: DateTime.now(),
+                );
+                await ref.read(calEventsProvider.notifier).upsert(ev);
+                await CalendarCloud.push(ref);
+                _toast('Событие добавлено в календарь');
+              },
+              icon: const Icon(Icons.event_available_outlined, size: 15),
+              label: const Text('В календарь NexusMail'),
+            ),
             if (_icsPath.isNotEmpty)
               OutlinedButton.icon(
                 onPressed: () async {

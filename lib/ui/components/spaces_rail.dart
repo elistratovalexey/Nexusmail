@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/outbox_providers.dart';
 import '../tb_theme.dart';
 import '../screens/contacts_screen.dart';
+import '../screens/calendar_screen.dart';
 import '../screens/outbox_screen.dart';
 import '../screens/snoozed_screen.dart';
 import '../screens/search_screen.dart';
@@ -65,6 +66,7 @@ class SpacesRail extends ConsumerWidget {
         const SizedBox(height: 10),
         item(Icons.inbox_outlined, 'Почта', () {
         }, active: true),
+        item(Icons.calendar_month_outlined, 'Календарь', () => go(const CalendarScreen())),
         item(Icons.contacts_outlined, 'Адресная книга', () => go(const ContactsScreen())),
         item(Icons.outbox_outlined, 'Исходящие', () => go(const OutboxScreen()), badge: outbox),
         item(Icons.snooze, 'Отложенные', () => go(const SnoozedScreen())),

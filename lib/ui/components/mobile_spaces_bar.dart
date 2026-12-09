@@ -5,6 +5,7 @@ import '../../providers/snooze_providers.dart';
 import '../screens/accounts_screen.dart';
 import '../screens/backup_screen.dart';
 import '../screens/contacts_screen.dart';
+import '../screens/calendar_screen.dart';
 import '../screens/outbox_screen.dart';
 import '../screens/rules_screen.dart';
 import '../screens/settings_screen.dart';
@@ -60,6 +61,7 @@ class MobileSpacesBar extends ConsumerWidget {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceEvenly,
           children: [
+            item(Icons.calendar_month_outlined, 'Календарь', const CalendarScreen()),
             item(Icons.contacts_outlined, 'Адресная книга', const ContactsScreen()),
             item(Icons.outbox_outlined, 'Исходящие', const OutboxScreen(), badge: outbox),
             item(Icons.snooze, 'Отложенные', const SnoozedScreen(), badge: snoozed),

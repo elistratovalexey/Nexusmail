@@ -14,6 +14,7 @@ import 'screens/rules_screen.dart';
 import 'screens/snoozed_screen.dart';
 import 'screens/outbox_screen.dart';
 import 'screens/contacts_screen.dart';
+import 'screens/calendar_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/shortcuts_screen.dart';
 import 'components/mobile_spaces_bar.dart';
@@ -125,6 +126,7 @@ class AdaptiveMailList extends ConsumerWidget {
             onSelected: (v) {
               Widget w;
               switch (v) {
+                case 'calendar': w = const CalendarScreen(); break;
                 case 'contacts': w = const ContactsScreen(); break;
                 case 'outbox': w = const OutboxScreen(); break;
                 case 'snoozed': w = const SnoozedScreen(); break;
@@ -137,6 +139,7 @@ class AdaptiveMailList extends ConsumerWidget {
               Navigator.push(context, MaterialPageRoute(builder: (_) => w));
             },
             itemBuilder: (ctx) => const [
+              PopupMenuItem(value: 'calendar', child: Text('Календарь')),
               PopupMenuItem(value: 'contacts', child: Text('Адресная книга')),
               PopupMenuItem(value: 'outbox', child: Text('Исходящие')),
               PopupMenuItem(value: 'snoozed', child: Text('Отложенные')),
