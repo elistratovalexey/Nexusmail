@@ -11,7 +11,7 @@ class NexusMailAccount {
   final bool useSSL;
   final String signature;
   final String signatureImage;
-  final DateTime updatedAt;
+  final int updatedAtMs;
 
   const NexusMailAccount({
     required this.id,
@@ -26,8 +26,10 @@ class NexusMailAccount {
     this.useSSL = true,
     this.signature = '',
     this.signatureImage = '',
-    DateTime? updatedAt,
-  }) : updatedAt = updatedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+    this.updatedAtMs = 0,
+  });
+
+  DateTime get updatedAt => DateTime.fromMillisecondsSinceEpoch(updatedAtMs);
 
   bool get needsPassword => password.isEmpty;
 
@@ -59,7 +61,7 @@ class NexusMailAccount {
         useSSL: useSSL ?? this.useSSL,
         signature: signature ?? this.signature,
         signatureImage: signatureImage ?? this.signatureImage,
-        updatedAt: updatedAt ?? this.updatedAt,
+        updatedAtMs: updatedAt?.millisecondsSinceEpoch ?? this.updatedAtMs,
       );
 
   Map<String, dynamic> toJson() => {
@@ -98,9 +100,9 @@ class NexusMailAccount {
         useSSL: (j['useSSL'] ?? true) as bool,
         signature: (j['signature'] ?? '') as String,
         signatureImage: (j['signatureImage'] ?? '') as String,
-        updatedAt: DateTime.tryParse((j['updatedAt'] ?? '') as String) ?? DateTime.fromMillisecondsSinceEpoch(0),
+        updatedAtMs: DateTime.tryParse((j['updatedAt'] ?? '') as String)?.millisecondsSinceEpoch ?? 0,
       );
 
   factory NexusMailAccount.fromCloudJson(Map<String, dynamic> j) =>
-      NexusMailAccount.fromJson({...j, 'password': ''});
+      NexusMailAccount.fromJson({...j, 'password': '', 'signatureImage': j['signatureImage'] ?? ''});
 }
