@@ -82,6 +82,7 @@ class CalEvent {
   Duration get duration => end.difference(start);
 
   CalEvent copyWith({
+    String? id,
     String? bookId,
     String? title,
     DateTime? start,
@@ -99,7 +100,7 @@ class CalEvent {
     DateTime? updatedAt,
   }) =>
       CalEvent(
-        id: id,
+        id: id ?? this.id,
         bookId: bookId ?? this.bookId,
         title: title ?? this.title,
         start: start ?? this.start,

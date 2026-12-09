@@ -1,6 +1,5 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:path_provider/path_provider.dart';
@@ -8,7 +7,6 @@ import 'package:share_plus/share_plus.dart';
 import '../../models/calendar_event.dart';
 import '../../providers/calendar_providers.dart';
 import '../../services/calendar_store.dart';
-import '../../services/file_opener.dart';
 import '../../services/mail_dates.dart';
 import '../components/calendar_views.dart';
 import '../tb_theme.dart';
@@ -93,11 +91,6 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
       await Navigator.push(context, MaterialPageRoute(builder: (_) => EventEditScreen(event: e)));
     }
     if (action == 'dup') {
-      await ref.read(calEventsProvider.notifier).upsert(e.copyWith(
-            title: '${e.title} (копия)',
-            start: e.start.add(const Duration(days: 1)),
-            end: e.end.add(const Duration(days: 1)),
-          )..copyWith());
       final copy = CalEvent(
         id: 'ev_${DateTime.now().microsecondsSinceEpoch}',
         bookId: e.bookId,

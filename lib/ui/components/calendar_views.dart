@@ -65,7 +65,7 @@ class CalMonthView extends ConsumerWidget {
             cells.add(d);
           }
           final rows = (cells.length / cols).ceil();
-          final h = c.maxHeight / rows;
+          final h = rows == 0 ? c.maxHeight : c.maxHeight / rows;
           return GridView.builder(
             padding: EdgeInsets.zero,
             physics: const ClampingScrollPhysics(),
@@ -77,13 +77,10 @@ class CalMonthView extends ConsumerWidget {
               final isToday = d == today;
               final isSel = calDayOnly(selected) == d;
               final dayEvents = events
-                  .where((e) =>
-                      calDayOnly(e.start) == d ||
-                      (e.allDay && !e.start.isAfter(d) && e.end.isAfter(d)))
+                  .where((e) => calDayOnly(e.start) == d || (e.allDay && !e.start.isAfter(d) && e.end.isAfter(d)))
                   .toList();
               return InkWell(
                 onTap: () => onPickDay(d),
-                onDoubleTap: () => onPickDay(d),
                 child: Container(
                   decoration: BoxDecoration(
                     color: isSel
@@ -115,8 +112,7 @@ class CalMonthView extends ConsumerWidget {
                       ),
                       const Spacer(),
                       if (dayEvents.length > 3)
-                        Text('+${dayEvents.length - 3}',
-                            style: TextStyle(fontSize: 10, color: Tb.muted(context))),
+                        Text('+${dayEvents.length - 3}', style: TextStyle(fontSize: 10, color: Tb.muted(context))),
                     ]),
                     const SizedBox(height: 2),
                     ...dayEvents.take(3).map((e) {
@@ -171,7 +167,6 @@ class CalTimeGrid extends ConsumerWidget {
     final base = days == 1 ? calDayOnly(anchor) : calRangeStart(anchor, CalView.week, weekStart);
     final today = calDayOnly(DateTime.now());
     final now = DateTime.now();
-
     final dayList = List.generate(days, (i) => base.add(Duration(days: i)));
     final allDay = events.where((e) => e.allDay).toList();
 
@@ -184,8 +179,7 @@ class CalTimeGrid extends ConsumerWidget {
             final isToday = d == today;
             return Expanded(
               child: Column(children: [
-                Text(calWeekNames[d.weekday - 1],
-                    style: TextStyle(fontSize: 10.5, color: Tb.muted(context))),
+                Text(calWeekNames[d.weekday - 1], style: TextStyle(fontSize: 10.5, color: Tb.muted(context))),
                 const SizedBox(height: 2),
                 Container(
                   width: 26,
@@ -212,9 +206,7 @@ class CalTimeGrid extends ConsumerWidget {
           padding: const EdgeInsets.fromLTRB(52, 0, 8, 6),
           child: Row(
             children: dayList.map((d) {
-              final list = allDay
-                  .where((e) => !e.start.isAfter(d) && e.end.isAfter(d))
-                  .toList();
+              final list = allDay.where((e) => !e.start.isAfter(d) && e.end.isAfter(d)).toList();
               return Expanded(
                 child: Column(
                   children: list
@@ -268,73 +260,72 @@ class CalTimeGrid extends ConsumerWidget {
                   ),
                 ),
                 ...dayList.map((d) {
-                  final items = events
-                      .where((e) => !e.allDay && calDayOnly(e.start) == d)
-                      .toList()
+                  final items = events.where((e) => !e.allDay && calDayOnly(e.start) == d).toList()
                     ..sort((a, b) => a.start.compareTo(b.start));
-                  final cols = <List<CalEvent>>[];
+                  final columns = <List<CalEvent>>[];
                   for (final e in items) {
                     var placed = false;
-                    for (final col in cols) {
-                      if (col.every((x) => x.end.isBefore(e.start) || !x.start.isBefore(e.end))) {
+                    for (final col in columns) {
+                      final free = col.every((x) => !x.start.isBefore(e.end) || !e.start.isBefore(x.end));
+                      if (free) {
                         col.add(e);
                         placed = true;
                         break;
                       }
                     }
-                    if (!placed) cols.add([e]);
+                    if (!placed) columns.add([e]);
                   }
-                  final colCount = cols.isEmpty ? 1 : cols.length;
+                  final colCount = columns.isEmpty ? 1 : columns.length;
+
                   return Expanded(
                     child: Container(
                       decoration: BoxDecoration(
                         border: Border(right: BorderSide(color: Tb.border(context), width: .6)),
                       ),
-                      child: Stack(children: [
-                        Column(
-                          children: List.generate(24, (h) {
-                            final work = h >= workStart.round() && h < workEnd.round();
-                            return InkWell(
-                              onTap: () => onCreateAt(DateTime(d.year, d.month, d.day, h)),
-                              child: Container(
-                                height: hourH,
-                                decoration: BoxDecoration(
-                                  color: work ? Tb.surface(context) : Tb.bg(context),
-                                  border: Border(
-                                    top: BorderSide(color: Tb.border(context), width: .5),
+                      child: LayoutBuilder(builder: (ctx, dc) {
+                        final colW = dc.maxWidth / colCount;
+                        return Stack(children: [
+                          Column(
+                            children: List.generate(24, (h) {
+                              final work = h >= workStart.round() && h < workEnd.round();
+                              return InkWell(
+                                onTap: () => onCreateAt(DateTime(d.year, d.month, d.day, h)),
+                                child: Container(
+                                  height: hourH,
+                                  decoration: BoxDecoration(
+                                    color: work ? Tb.surface(context) : Tb.bg(context),
+                                    border: Border(top: BorderSide(color: Tb.border(context), width: .5)),
                                   ),
                                 ),
-                              ),
-                            );
-                          }),
-                        ),
-                        if (d == today)
-                          Positioned(
-                            top: (now.hour * 60 + now.minute) / 60 * hourH,
-                            left: 0,
-                            right: 0,
-                            child: Row(children: [
-                              Container(width: 7, height: 7, decoration: BoxDecoration(color: Tb.danger, shape: BoxShape.circle)),
-                              Expanded(child: Container(height: 1.6, color: Tb.danger)),
-                            ]),
+                              );
+                            }),
                           ),
-                        for (var ci = 0; ci < cols.length; ci++)
-                          ...cols[ci].map((e) {
-                            final top = (e.start.hour * 60 + e.start.minute) / 60 * hourH;
-                            final h = (e.duration.inMinutes / 60 * hourH).clamp(20.0, hourH * 24);
-                            final color = books[e.bookId]?.tint ?? Tb.accent(context);
-                            return Positioned(
-                              top: top,
-                              height: h,
-                              left: 2 + ci * (100 / colCount) * 0.01,
-                              right: 2,
-                              child: FractionallySizedBox(
-                                widthFactor: 1 / colCount,
-                                alignment: Alignment(-1 + 2 * ci / (colCount == 1 ? 1 : colCount - 1).clamp(1, 99), 0),
+                          if (d == today)
+                            Positioned(
+                              top: (now.hour * 60 + now.minute) / 60 * hourH,
+                              left: 0,
+                              right: 0,
+                              child: Row(children: [
+                                Container(
+                                    width: 7,
+                                    height: 7,
+                                    decoration: const BoxDecoration(color: Tb.danger, shape: BoxShape.circle)),
+                                Expanded(child: Container(height: 1.6, color: Tb.danger)),
+                              ]),
+                            ),
+                          for (var ci = 0; ci < columns.length; ci++)
+                            ...columns[ci].map((e) {
+                              final top = (e.start.hour * 60 + e.start.minute) / 60 * hourH;
+                              final height = (e.duration.inMinutes / 60 * hourH).clamp(20.0, hourH * 24).toDouble();
+                              final color = books[e.bookId]?.tint ?? Tb.accent(context);
+                              return Positioned(
+                                top: top,
+                                height: height,
+                                left: ci * colW + 2,
+                                width: colW - 4,
                                 child: InkWell(
                                   onTap: () => onOpen(e),
                                   child: Container(
-                                    margin: const EdgeInsets.only(right: 2),
                                     padding: const EdgeInsets.fromLTRB(5, 3, 4, 2),
                                     decoration: BoxDecoration(
                                       gradient: LinearGradient(
@@ -350,10 +341,10 @@ class CalTimeGrid extends ConsumerWidget {
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
-                                      if (h > 34)
+                                      if (height > 34)
                                         Text('${calTime(e.start)}–${calTime(e.end)}',
                                             style: TextStyle(fontSize: 10, color: Tb.muted(context))),
-                                      if (h > 56 && e.location.isNotEmpty)
+                                      if (height > 56 && e.location.isNotEmpty)
                                         Text(e.location,
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
@@ -361,10 +352,10 @@ class CalTimeGrid extends ConsumerWidget {
                                     ]),
                                   ),
                                 ),
-                              ),
-                            );
-                          }),
-                      ]),
+                              );
+                            }),
+                        ]);
+                      }),
                     ),
                   );
                 }),
@@ -399,8 +390,7 @@ class CalAgendaView extends ConsumerWidget {
           child: Row(children: [
             Text(key, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Tb.accent(context))),
             const SizedBox(width: 8),
-            Text(calWeekNames[e.start.weekday - 1],
-                style: TextStyle(fontSize: 11, color: Tb.muted(context))),
+            Text(calWeekNames[e.start.weekday - 1], style: TextStyle(fontSize: 11, color: Tb.muted(context))),
           ]),
         ));
       }
@@ -417,7 +407,10 @@ class CalAgendaView extends ConsumerWidget {
               borderRadius: BorderRadius.circular(5),
             ),
             child: Row(children: [
-              Container(width: 4, height: 34, decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(2))),
+              Container(
+                  width: 4,
+                  height: 34,
+                  decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(2))),
               const SizedBox(width: 10),
               SizedBox(
                 width: 92,
@@ -426,15 +419,18 @@ class CalAgendaView extends ConsumerWidget {
               ),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(e.title, maxLines: 1, overflow: TextOverflow.ellipsis,
+                  Text(e.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                   if (e.location.isNotEmpty)
-                    Text(e.location, maxLines: 1, overflow: TextOverflow.ellipsis,
+                    Text(e.location,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontSize: 11, color: Tb.muted(context))),
                 ]),
               ),
-              if (e.repeat != CalRepeat.none)
-                Icon(Icons.repeat, size: 14, color: Tb.muted(context)),
+              if (e.repeat != CalRepeat.none) Icon(Icons.repeat, size: 14, color: Tb.muted(context)),
               if (e.reminderMinutes >= 0)
                 Padding(
                   padding: const EdgeInsets.only(left: 6),

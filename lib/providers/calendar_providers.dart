@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/calendar_event.dart';
 import '../services/calendar_store.dart';
@@ -145,14 +144,20 @@ final calVisibleProvider = Provider<List<CalEvent>>((ref) {
 
   final out = <CalEvent>[];
   for (final e in ref.watch(calEventsProvider)) {
-    if (!visibleIds.contains(e.bookId)) continue;
+    if (!visibleIds.contains(e.bookId)) {
+        continue;
+      }
     if (!declined && e.status == 'cancelled') continue;
     for (final o in e.expand(from, to)) {
-      if (!weekends && (o.start.weekday == 6 || o.start.weekday == 7)) continue;
+      if (!weekends && (o.start.weekday == 6 || o.start.weekday == 7)) {
+        continue;
+      }
       if (q.isNotEmpty &&
           !o.title.toLowerCase().contains(q) &&
           !o.location.toLowerCase().contains(q) &&
-          !o.description.toLowerCase().contains(q)) continue;
+          !o.description.toLowerCase().contains(q)) {
+        continue;
+      }
       out.add(o);
     }
   }
