@@ -11,6 +11,8 @@ import '../../services/mail_dates.dart';
 import '../components/calendar_views.dart';
 import '../tb_theme.dart';
 import 'event_edit_screen.dart';
+import 'caldav_screen.dart';
+import '../../providers/caldav_providers.dart';
 
 class CalendarScreen extends ConsumerStatefulWidget {
   const CalendarScreen({super.key});
@@ -435,6 +437,19 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                   },
                   icon: const Icon(Icons.sync, size: 15),
                   label: const Text('Облако'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CalDavScreen())),
+                  icon: const Icon(Icons.cloud_sync_outlined, size: 15),
+                  label: const Text('Из почты'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final n = await CalDavSync.harvestMail(ref);
+                    _toast('Из писем добавлено: $n');
+                  },
+                  icon: const Icon(Icons.move_to_inbox_outlined, size: 15),
+                  label: const Text('Приглашения'),
                 ),
                 OutlinedButton.icon(
                   onPressed: () {

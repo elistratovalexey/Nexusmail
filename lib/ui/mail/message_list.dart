@@ -10,6 +10,7 @@ import '../../providers/outbox_providers.dart';
 import '../../providers/progress_providers.dart';
 import '../../providers/snooze_providers.dart';
 import '../../providers/calendar_providers.dart';
+import '../../providers/caldav_providers.dart';
 import '../../services/mail_hub.dart';
 import '../../services/mail_dates.dart';
 import '../../services/rules_engine.dart';
@@ -53,6 +54,10 @@ class MessageListState extends ConsumerState<MessageList> {
       if (mounted) ref.read(hubRevisionProvider.notifier).state++;
       if (mounted) ref.read(lastSyncProvider.notifier).state = DateTime.now();
       await CloudAutoSync.pull(ref);
+      if (ref.read(caldavAutoProvider)) {
+        await CalDavSync.syncAll(ref);
+        await CalDavSync.harvestMail(ref);
+      }
       final n = await ref.read(outboxProvider.notifier).flush(ref);
       if (n > 0 && mounted) toast(context, 'Отправлено из исходящих: $n');
     });
@@ -66,6 +71,10 @@ class MessageListState extends ConsumerState<MessageList> {
     _timer = Timer.periodic(Duration(seconds: sec), (_) async {
       _tick++;
       if (_tick % 5 == 0) { await CloudAutoSync.syncNow(ref); }
+      if (_tick % 5 == 0 && ref.read(caldavAutoProvider)) {
+        await CalDavSync.syncAll(ref);
+        await CalDavSync.harvestMail(ref);
+      }
       final sent = await ref.read(outboxProvider.notifier).flush(ref);
       if (sent > 0 && mounted) toast(context, 'Отправлено из исходящих: $sent');
       final folder = ref.read(selectedFolderPathProvider);
