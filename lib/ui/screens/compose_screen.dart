@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:enough_mail/enough_mail.dart';
 import 'package:file_selector/file_selector.dart';
+import '../../models/account.dart';
 import '../../models/contact.dart';
 import '../../models/quick_template.dart';
 import '../../providers/mail_providers.dart';
@@ -54,6 +55,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
 
   late bool _replyAll = widget.initialReplyAll;
   late final List<OutgoingAttachment> _files = [...widget.initialAttachments];
+  NexusMailAccount? _from;
   bool _sending = false;
   Timer? _autosave;
 
@@ -65,6 +67,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
 
   Future<void> _bootstrap() async {
     final acc = ref.read(currentAccountProvider);
+    _from = acc;
     final sig = (acc?.signature.trim().isNotEmpty ?? false)
         ? acc!.signature.trim()
         : ref.read(settingsProvider).signature.trim();
@@ -145,6 +148,18 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
     _subject.dispose();
     _body.dispose();
     super.dispose();
+  }
+
+  dynamic _svc() => ref.read(hubProvider).byId(_from?.id) ?? ref.read(mailServiceProvider);
+
+  void _switchFrom(NexusMailAccount a) {
+    final old = _from;
+    if (old != null && old.signature.trim().isNotEmpty) {
+      _body.text = _body.text.replaceAll(old.signature.trim(), a.signature.trim());
+    } else if (a.signature.trim().isNotEmpty) {
+      _body.text = '${_body.text}\n\n-- \n${a.signature.trim()}';
+    }
+    setState(() => _from = a);
   }
 
   void _toast(String t) {
@@ -262,7 +277,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
   }
 
   Future<void> _queue({DateTime? when}) async {
-    final acc = ref.read(currentAccountProvider);
+    final acc = _from ?? ref.read(currentAccountProvider);
     if (acc == null) {
       _toast('Нет активного аккаунта');
       return;
@@ -305,7 +320,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
   }
 
   Future<void> _saveDraft() async {
-    final service = ref.read(mailServiceProvider);
+    final service = _svc();
     if (!service.isConnected) {
       _toast('Нет соединения — черновик сохранён локально');
       await DraftAutosave.save({
@@ -317,7 +332,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
     }
     setState(() => _sending = true);
     try {
-      await service.saveComposedDraft(
+      await _svc().saveComposedDraft(
         to: _to.text,
         cc: _cc.text,
         bcc: _bcc.text,
@@ -385,8 +400,8 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
 
     setState(() => _sending = true);
     try {
-      final acc = ref.read(currentAccountProvider);
-      await service.sendComposed(
+      final acc = _from ?? ref.read(currentAccountProvider);
+      await _svc().sendComposed(
         to: _recipients,
         cc: _cc.text,
         bcc: _bcc.text,
@@ -514,6 +529,24 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
               child: ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
+                  Builder(builder: (ctx) {
+                    final accs = ref.watch(accountsProvider).where((a) => !a.needsPassword).toList();
+                    if (accs.length < 2) return const SizedBox.shrink();
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: DropdownButtonFormField<String>(
+                        initialValue: accs.any((a) => a.id == _from?.id) ? _from?.id : null,
+                        decoration: const InputDecoration(labelText: 'От кого', border: OutlineInputBorder()),
+                        items: accs
+                            .map((a) => DropdownMenuItem(value: a.id, child: Text('${a.name} · ${a.email}', overflow: TextOverflow.ellipsis)))
+                            .toList(),
+                        onChanged: (id) {
+                          if (id == null) return;
+                          _switchFrom(accs.firstWhere((a) => a.id == id));
+                        },
+                      ),
+                    );
+                  }),
                   RecipientField(
                     controller: _to,
                     label: 'Кому',

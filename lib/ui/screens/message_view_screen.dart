@@ -19,6 +19,7 @@ import '../../services/html_sanitizer.dart';
 import '../../services/file_opener.dart';
 import '../../services/mail_dates.dart';
 import '../tb_theme.dart';
+import '../components/smart_cards.dart';
 import '../mail/snooze_actions.dart';
 import 'compose_screen.dart';
 import 'attachment_viewer_screen.dart';
@@ -371,7 +372,9 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
     final html = s.html ?? '';
     final plain = s.plain;
     final useHtml = renderHtml && !_asText && html.trim().isNotEmpty;
-    final blocked = useHtml && blockSetting && !_showImages && HtmlSanitizer.hasRemoteImages(html);
+    final trusted = ref.watch(settingsProvider.select((e) => e.trustContactsImages)) &&
+        ref.read(contactsProvider).any((c) => c.email.toLowerCase() == s.fromEmail.toLowerCase());
+    final blocked = useHtml && blockSetting && !_showImages && !trusted && HtmlSanitizer.hasRemoteImages(html);
     final textFallback = plain.isNotEmpty ? plain : (html.isNotEmpty ? HtmlSanitizer.strip(html, blockRemote: true).replaceAll(RegExp(r'<[^>]*>'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim() : '');
 
     return Scrollbar(
@@ -467,6 +470,7 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
             HtmlWidget(HtmlSanitizer.strip(html, blockRemote: blocked))
           else
             SelectableText(textFallback.isEmpty ? '(пустое письмо)' : textFallback),
+          SmartCards(stored: s),
           if (s.attachments.isNotEmpty) ...[
             const Divider(height: 32),
             Text('Вложения (${s.attachments.length})', style: Theme.of(context).textTheme.titleMedium),

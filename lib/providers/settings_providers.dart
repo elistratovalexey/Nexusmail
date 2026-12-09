@@ -24,6 +24,7 @@ class AppSettings {
   final bool notifyNewMail;
   final bool renderHtml;
   final String layoutMode;
+  final bool trustContactsImages;
 
   const AppSettings({
     this.themeMode = ThemeMode.system,
@@ -47,6 +48,7 @@ class AppSettings {
     this.notifyNewMail = true,
     this.renderHtml = true,
     this.layoutMode = 'wide',
+    this.trustContactsImages = true,
   });
 
   AppSettings copyWith({
@@ -71,6 +73,7 @@ class AppSettings {
     bool? notifyNewMail,
     bool? renderHtml,
     String? layoutMode,
+    bool? trustContactsImages,
   }) =>
       AppSettings(
         themeMode: themeMode ?? this.themeMode,
@@ -94,6 +97,7 @@ class AppSettings {
         notifyNewMail: notifyNewMail ?? this.notifyNewMail,
         renderHtml: renderHtml ?? this.renderHtml,
         layoutMode: layoutMode ?? this.layoutMode,
+        trustContactsImages: trustContactsImages ?? this.trustContactsImages,
       );
 
   Map<String, dynamic> toJson() => {
@@ -118,6 +122,7 @@ class AppSettings {
         'notifyNewMail': notifyNewMail,
         'renderHtml': renderHtml,
         'layoutMode': layoutMode,
+        'trustContactsImages': trustContactsImages,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> j) {
@@ -148,6 +153,7 @@ class AppSettings {
       notifyNewMail: (j['notifyNewMail'] as bool?) ?? true,
       renderHtml: (j['renderHtml'] as bool?) ?? true,
       layoutMode: (j['layoutMode'] ?? 'wide') as String,
+      trustContactsImages: (j['trustContactsImages'] as bool?) ?? true,
     );
   }
 }

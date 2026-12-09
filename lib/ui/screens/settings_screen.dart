@@ -388,6 +388,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
             ),
           ),
+          const SizedBox(height: 16),
+          Card(
+            child: SwitchListTile(
+              secondary: const Icon(Icons.verified_user_outlined),
+              title: const Text('Доверять контактам'),
+              subtitle: const Text('Показывать картинки в письмах от адресатов из адресной книги'),
+              value: s.trustContactsImages,
+              onChanged: (v) => n.update(s.copyWith(trustContactsImages: v)),
+            ),
+          ),
           Card(
             child: ListTile(
               leading: const Icon(Icons.system_update),
