@@ -123,7 +123,7 @@ Exec=$exe --search
     if (!supported) return;
     try {
       final list = await _favorites();
-      final id = '$appId.desktop';
+      const id = '$appId.desktop';
       if (on) {
         if (!list.contains(id)) list.add(id);
       } else {

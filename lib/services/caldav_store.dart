@@ -112,7 +112,7 @@ class CalDavStore {
   }
 
   static String bookId(String sourceId, String href) =>
-      'cd-${sourceId}-${href.hashCode.toRadixString(16)}';
+      'cd-$sourceId-${href.hashCode.toRadixString(16)}';
 }
 
 /// Собирает приглашения и .ics из писем всех подключённых ящиков.
