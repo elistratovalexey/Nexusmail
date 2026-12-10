@@ -4,7 +4,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/calendar_event.dart';
 import 'calendar_store.dart';
 import 'caldav_service.dart';
-import 'mail_hub.dart';
 
 class CalDavSource {
   final String id;

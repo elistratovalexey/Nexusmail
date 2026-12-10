@@ -323,7 +323,7 @@ class FolderPane extends ConsumerWidget {
                   }
                 }
 
-                Widget row(Mailbox f, {bool nested = false}) {
+Widget row(Mailbox f, {bool nested = false}) {
                   final on = !unified &&
                       ((selected == f.path) || (selected == null && f.path.toUpperCase() == 'INBOX'));
                   return DragTarget<MimeMessage>(
@@ -335,28 +335,32 @@ class FolderPane extends ConsumerWidget {
                           ? all.where((e) => ids.contains(msgKey(e))).toList()
                           : <MimeMessage>[d.data];
                       try {
-                        await ref.read(hubProvider).moveBulk(msgs, f, folderPath: ref.read(selectedFolderPathProvider));
+                        await ref.read(hubProvider).moveBulk(msgs, f,
+                            folderPath: ref.read(selectedFolderPathProvider));
                         ref.read(messagesProvider.notifier).removeItems(msgs.map(msgKey).toSet());
                         exitSelection(ref);
-                        if (context.mounted) toast(context, 'Перемещено в «${folderLabel(f.path)}»: ${msgs.length}');
+                        if (context.mounted) {
+                          toast(context, 'Перемещено в «${folderLabel(f.path)}»: ${msgs.length}');
+                        }
                       } catch (e) {
                         if (context.mounted) toast(context, 'Ошибка: $e');
                       }
                     },
                     builder: (ctx, candidate, rejected) => Container(
                       decoration: BoxDecoration(
-                        color: candidate.isEmpty ? Colors.transparent : Tb.accent(context).withValues(alpha: .18),
+                        color: candidate.isEmpty
+                            ? Colors.transparent
+                            : Tb.accent(context).withValues(alpha: .18),
                         borderRadius: BorderRadius.circular(4),
                       ),
                       child: GestureDetector(
                         onSecondaryTapDown: (d) => _folderMenu(context, ref, f, d.globalPosition),
-                    onSecondaryTapDown: (d) => _folderMenu(context, ref, f, d.globalPosition),
-                    child: Padding(
-                      padding: EdgeInsets.only(left: nested ? 10 : 0),
-                      child: tile(folderIcon(f.path), folderLabel(f.path), on,
-                          () => openFolder(f.path), badge: on ? unread : 0),
-                    ),
-                  ),
+                        child: Padding(
+                          padding: EdgeInsets.only(left: nested ? 10 : 0),
+                          child: tile(folderIcon(f.path), folderLabel(f.path), on,
+                              () => openFolder(f.path), badge: on ? unread : 0),
+                        ),
+                      ),
                     ),
                   );
                 }

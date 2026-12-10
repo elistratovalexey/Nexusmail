@@ -32,6 +32,22 @@ class AdaptiveMailList extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final intent = ref.read(launchIntentProvider);
+      if (intent == null) return;
+      ref.read(launchIntentProvider.notifier).state = null;
+      if (intent.screen == 'calendar') {
+        Navigator.push(context, MaterialPageRoute(builder: (_) => const CalendarScreen()));
+      } else if (intent.screen == 'search') {
+        Navigator.push(context, MaterialPageRoute(builder: (_) => const SearchScreen()));
+      } else if (intent.screen == 'compose') {
+        Navigator.push(context, MaterialPageRoute(builder: (_) => ComposeScreen(
+          initialTo: intent.to,
+          initialBody: intent.body,
+        )));
+      }
+    });
+
     final accounts = ref.watch(accountsProvider);
     final wide = MediaQuery.of(context).size.width >= 1000;
     final layout = ref.watch(settingsProvider.select((e) => e.layoutMode));

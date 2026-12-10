@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../providers/calendar_providers.dart';
 import '../../providers/caldav_providers.dart';
 import '../../providers/mail_providers.dart';
 import '../../providers/snooze_providers.dart';

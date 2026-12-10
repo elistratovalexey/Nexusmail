@@ -9,7 +9,6 @@ import '../../providers/ui_providers.dart';
 import '../../providers/outbox_providers.dart';
 import '../../providers/progress_providers.dart';
 import '../../providers/snooze_providers.dart';
-import '../components/command_palette.dart';
 import '../../providers/sender_policy_providers.dart';
 import '../../providers/labels_providers.dart';
 import '../../providers/calendar_providers.dart';
