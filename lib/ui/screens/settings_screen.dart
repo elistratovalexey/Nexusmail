@@ -7,6 +7,7 @@ import '../../providers/settings_providers.dart';
 import '../../services/update_service.dart';
 import '../../services/cloud_service.dart';
 import '../../services/desktop_notifier.dart';
+import '../../services/desktop_integration.dart';
 import '../../services/message_store.dart';
 import 'accounts_screen.dart';
 import 'contacts_screen.dart';
@@ -423,6 +424,74 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     if (ctx.mounted) setState(() {});
                   },
                 ),
+              ),
+            ),
+          const SizedBox(height: 16),
+          if (DesktopIntegration.supported)
+            Card(
+              child: FutureBuilder<List<bool>>(
+                future: Future.wait([
+                  DesktopIntegration.isInstalled(),
+                  DesktopIntegration.isPinned(),
+                  DesktopIntegration.autostartEnabled(),
+                ]),
+                builder: (ctx, snap) {
+                  final installed = snap.data?[0] ?? false;
+                  final pinned = snap.data?[1] ?? false;
+                  final auto = snap.data?[2] ?? false;
+                  return Column(children: [
+                    ListTile(
+                      leading: const Icon(Icons.desktop_windows_outlined),
+                      title: const Text('Интеграция с Ubuntu'),
+                      subtitle: Text(installed
+                          ? 'Запись приложения установлена — можно закрепить в доке'
+                          : 'Запись не установлена: док показывает com.nexusmail.nexusmail'),
+                      trailing: FilledButton.tonal(
+                        onPressed: () async {
+                          await DesktopIntegration.install();
+                          if (ctx.mounted) {
+                            setState(() {});
+                            ScaffoldMessenger.of(ctx).showSnackBar(
+                                const SnackBar(content: Text('Запись приложения обновлена')));
+                          }
+                        },
+                        child: Text(installed ? 'Обновить' : 'Установить'),
+                      ),
+                    ),
+                    const Divider(height: 1),
+                    SwitchListTile(
+                      secondary: const Icon(Icons.push_pin_outlined),
+                      title: const Text('Закрепить в доке'),
+                      subtitle: const Text('Добавить NexusMail в избранное GNOME'),
+                      value: pinned,
+                      onChanged: (v) async {
+                        await DesktopIntegration.install();
+                        await DesktopIntegration.setPinned(v);
+                        if (ctx.mounted) setState(() {});
+                      },
+                    ),
+                    const Divider(height: 1),
+                    SwitchListTile(
+                      secondary: const Icon(Icons.login_outlined),
+                      title: const Text('Автозапуск при входе'),
+                      value: auto,
+                      onChanged: (v) async {
+                        await DesktopIntegration.setAutostart(v);
+                        if (ctx.mounted) setState(() {});
+                      },
+                    ),
+                    const Divider(height: 1),
+                    ListTile(
+                      leading: const Icon(Icons.link_off),
+                      title: const Text('Убрать из системы'),
+                      subtitle: const Text('Удалить запись меню, автозапуск и закрепление'),
+                      onTap: () async {
+                        await DesktopIntegration.uninstall();
+                        if (ctx.mounted) setState(() {});
+                      },
+                    ),
+                  ]);
+                },
               ),
             ),
           Card(

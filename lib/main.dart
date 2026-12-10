@@ -10,6 +10,7 @@ import 'services/contacts_store.dart';
 import 'ui/mail_list_view.dart';
 import 'ui/tb_theme.dart';
 import 'services/launch_args.dart';
+import 'services/desktop_integration.dart';
 import 'providers/launch_providers.dart';
 
 Future<void> main(List<String> args) async {
@@ -53,6 +54,14 @@ Future<void> main(List<String> args) async {
       continue;
     }
   }
+
+  if (args.contains('--install-desktop')) {
+    await DesktopIntegration.install();
+    await DesktopIntegration.setPinned(true);
+    stdout.writeln('NexusMail установлен в меню и закреплён в доке.');
+    return;
+  }
+  await DesktopIntegration.ensureInstalled();
 
   final intent = LaunchIntent.parse(args);
 
