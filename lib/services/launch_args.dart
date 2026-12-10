@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 class LaunchIntent {
   final String? to;
   final String? subject;
@@ -6,6 +8,38 @@ class LaunchIntent {
   const LaunchIntent({this.to, this.subject, this.body, this.screen});
 
   bool get hasMail => (to ?? '').isNotEmpty || (subject ?? '').isNotEmpty || (body ?? '').isNotEmpty;
+
+  /// Декодирует компонент URI. Браузеры и файловые менеджеры передают mailto
+  /// по-разному: где-то всё в процентах, где-то кириллица идёт «как есть».
+  static String decode(String s) {
+    try {
+      return Uri.decodeComponent(s);
+    } catch (_) {
+      // смешанный случай: посимвольно собираем байты из %XX, остальное оставляем
+    }
+    final out = StringBuffer();
+    final bytes = <int>[];
+    void flush() {
+      if (bytes.isEmpty) return;
+      out.write(utf8.decode(bytes, allowMalformed: true));
+      bytes.clear();
+    }
+
+    for (var i = 0; i < s.length; i++) {
+      if (s[i] == '%' && i + 2 < s.length) {
+        final v = int.tryParse(s.substring(i + 1, i + 3), radix: 16);
+        if (v != null) {
+          bytes.add(v);
+          i += 2;
+          continue;
+        }
+      }
+      flush();
+      out.write(s[i]);
+    }
+    flush();
+    return out.toString();
+  }
 
   static LaunchIntent? parse(List<String> args) {
     for (final raw in args) {
@@ -28,11 +62,11 @@ class LaunchIntent {
       for (final part in rest.substring(q + 1).split('&')) {
         final i = part.indexOf('=');
         if (i <= 0) continue;
-        params[part.substring(0, i).toLowerCase()] = Uri.decodeComponent(part.substring(i + 1).replaceAll('+', ' '));
+        params[part.substring(0, i).toLowerCase()] = decode(part.substring(i + 1).replaceAll('+', ' '));
       }
     }
     return LaunchIntent(
-      to: Uri.decodeComponent(addr),
+      to: decode(addr),
       subject: params['subject'],
       body: params['body'],
       screen: 'compose',
