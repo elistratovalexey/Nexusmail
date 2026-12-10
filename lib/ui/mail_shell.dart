@@ -15,6 +15,7 @@ import 'screens/snoozed_screen.dart';
 import 'screens/outbox_screen.dart';
 import 'screens/contacts_screen.dart';
 import 'screens/calendar_screen.dart';
+import '../providers/launch_providers.dart';
 import 'screens/settings_screen.dart';
 import 'screens/shortcuts_screen.dart';
 import 'components/mobile_spaces_bar.dart';

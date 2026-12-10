@@ -9,8 +9,10 @@ import 'services/prefs_service.dart';
 import 'services/contacts_store.dart';
 import 'ui/mail_list_view.dart';
 import 'ui/tb_theme.dart';
+import 'services/launch_args.dart';
+import 'providers/launch_providers.dart';
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
 
   ErrorWidget.builder = (FlutterErrorDetails details) {
@@ -52,8 +54,11 @@ Future<void> main() async {
     }
   }
 
+  final intent = LaunchIntent.parse(args);
+
   runApp(ProviderScope(
     overrides: [
+      launchIntentProvider.overrideWith((ref) => intent),
       mailServiceProvider.overrideWithValue(service),
       accountsProvider.overrideWith((ref) => AccountsNotifier(accounts)),
       currentAccountProvider.overrideWith((ref) => current),

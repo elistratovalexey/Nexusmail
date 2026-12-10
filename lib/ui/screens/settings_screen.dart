@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -398,6 +399,32 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               onChanged: (v) => n.update(s.copyWith(trustContactsImages: v)),
             ),
           ),
+          const SizedBox(height: 16),
+          if (Platform.isLinux)
+            Card(
+              child: FutureBuilder<bool>(
+                future: File('${Platform.environment['HOME']}/.config/autostart/com.nexusmail.nexusmail.desktop').exists(),
+                builder: (ctx, snap) => SwitchListTile(
+                  secondary: const Icon(Icons.login_outlined),
+                  title: const Text('Автозапуск при входе'),
+                  subtitle: const Text('NexusMail стартует вместе с сеансом Ubuntu'),
+                  value: snap.data ?? false,
+                  onChanged: (v) async {
+                    final home = Platform.environment['HOME'] ?? '';
+                    final f = File('$home/.config/autostart/com.nexusmail.nexusmail.desktop');
+                    if (v) {
+                      await f.parent.create(recursive: true);
+                      await f.writeAsString('[Desktop Entry]\nType=Application\nName=NexusMail\n'
+                          'Exec=${Platform.resolvedExecutable}\nIcon=nexusmail\nTerminal=false\n'
+                          'X-GNOME-Autostart-enabled=true\n');
+                    } else if (await f.exists()) {
+                      await f.delete();
+                    }
+                    if (ctx.mounted) setState(() {});
+                  },
+                ),
+              ),
+            ),
           Card(
             child: ListTile(
               leading: const Icon(Icons.system_update),

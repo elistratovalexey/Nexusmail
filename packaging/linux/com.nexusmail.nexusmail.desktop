@@ -1,0 +1,33 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=NexusMail
+Name[ru]=NexusMail
+GenericName=Mail Client
+GenericName[ru]=Почтовый клиент
+Comment=Mail, calendar and contacts
+Comment[ru]=Почта, календарь и контакты
+Exec=@EXEC@ %u
+Icon=nexusmail
+Terminal=false
+Categories=Network;Email;Office;Calendar;ContactManagement;
+Keywords=mail;email;calendar;smtp;imap;почта;письма;календарь;
+StartupNotify=true
+StartupWMClass=com.nexusmail.nexusmail
+MimeType=x-scheme-handler/mailto;text/calendar;text/vcard;
+Actions=Compose;Calendar;Search;
+
+[Desktop Action Compose]
+Name=New message
+Name[ru]=Написать письмо
+Exec=@EXEC@ --compose
+
+[Desktop Action Calendar]
+Name=Calendar
+Name[ru]=Календарь
+Exec=@EXEC@ --calendar
+
+[Desktop Action Search]
+Name=Search mail
+Name[ru]=Поиск по письмам
+Exec=@EXEC@ --search

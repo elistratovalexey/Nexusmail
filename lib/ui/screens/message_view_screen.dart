@@ -182,6 +182,30 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
     await Share.share('${s.subject}\n\n${s.plain.isNotEmpty ? s.plain : (s.html ?? '')}');
   }
 
+  Future<void> _print() async {
+    final st = _stored;
+    if (st == null) return;
+    final body = (st.html ?? '').trim().isNotEmpty
+        ? st.html!
+        : '<pre style="white-space:pre-wrap;font-family:sans-serif">${st.plain.replaceAll('<', '&lt;')}</pre>';
+    final html = '<!doctype html><html><head><meta charset="utf-8"><title>${st.subject}</title>'
+        '<style>body{font-family:sans-serif;margin:32px;color:#111}'
+        'h1{font-size:20px;margin:0 0 6px}.meta{color:#555;font-size:12px;margin-bottom:18px}'
+        'hr{border:none;border-top:1px solid #ddd;margin:16px 0}</style></head><body>'
+        '<h1>${st.subject}</h1>'
+        '<div class="meta">От: ${st.fromName} &lt;${st.fromEmail}&gt;<br>Дата: ${st.date}</div><hr>'
+        '$body</body></html>';
+    try {
+      final dir = await Directory.systemTemp.createTemp('nexusmail_print');
+      final f = File('${dir.path}${Platform.pathSeparator}message.html');
+      await f.writeAsString(html, flush: true);
+      final err = await FileOpener.open(f.path);
+      if (err != null) _toast('Не удалось открыть: $err');
+    } catch (e) {
+      _toast('Ошибка печати: $e');
+    }
+  }
+
   Future<void> _exportEml() async {
     final s = _stored;
     if (s == null) return;
@@ -594,6 +618,7 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
               if (v == 'move') _move();
               if (v == 'share') _shareText();
               if (v == 'eml') _exportEml();
+              if (v == 'print') _print();
               if (v == 'text') setState(() => _asText = !_asText);
               if (v == 'quick') {
                 final list = ref.read(templatesProvider);
@@ -630,6 +655,7 @@ class _MessageViewScreenState extends ConsumerState<MessageViewScreen> {
               const PopupMenuItem(value: 'move', child: Text('Переместить в папку…')),
               const PopupMenuItem(value: 'share', child: Text('Поделиться текстом')),
               const PopupMenuItem(value: 'eml', child: Text('Сохранить как .eml')),
+              const PopupMenuItem(value: 'print', child: Text('Печать письма')),
             ],
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),

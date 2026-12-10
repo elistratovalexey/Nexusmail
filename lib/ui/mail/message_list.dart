@@ -580,7 +580,29 @@ Future<void> _delete(List<MimeMessage> msgs, {bool confirm = false}) async {
                 );
               }
               final m = row.mail!;
-              if (wide) return card(m);
+              if (wide) {
+                return Draggable<MimeMessage>(
+                  data: m,
+                  dragAnchorStrategy: pointerDragAnchorStrategy,
+                  feedback: Material(
+                    color: Colors.transparent,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: Tb.accent(context),
+                        borderRadius: BorderRadius.circular(4),
+                        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .3), blurRadius: 10)],
+                      ),
+                      child: Text(
+                        subjectOf(m),
+                        style: const TextStyle(color: Colors.white, fontSize: 12),
+                      ),
+                    ),
+                  ),
+                  childWhenDragging: Opacity(opacity: .35, child: card(m)),
+                  child: card(m),
+                );
+              }
               return Dismissible(
                 key: ValueKey('sw-${msgKey(m)}'),
                 direction: DismissDirection.horizontal,
