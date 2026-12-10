@@ -36,12 +36,27 @@ final caldavBusyProvider = StateProvider<bool>((ref) => false);
 final caldavStatusProvider = StateProvider<String>((ref) => '');
 
 class CalDavSync {
+  /// Пароль источника не хранится отдельно — берётся из почтового аккаунта.
+  static CalDavConfig configFor(WidgetRef ref, CalDavSource s) {
+    var pass = s.password;
+    if (pass.isEmpty) {
+      for (final a in ref.read(accountsProvider)) {
+        if (a.id == s.accountId) {
+          pass = a.password;
+          break;
+        }
+      }
+    }
+    return CalDavConfig(url: s.url, user: s.user, password: pass);
+  }
+
   static const _palette = [0xFF7048E8, 0xFF1098AD, 0xFF66A80F, 0xFFE03131, 0xFF4C6EF5, 0xFFD6336C];
 
   static Future<int> syncSource(WidgetRef ref, CalDavSource s) async {
     if (!s.enabled) return 0;
     ref.read(caldavStatusProvider.notifier).state = 'Подключение к ${s.label}…';
-    final cals = await CalDavService.discover(s.config);
+    final cfg = configFor(ref, s);
+    final cals = await CalDavService.discover(cfg);
     final map = <String, String>{};
     var total = 0;
     for (var i = 0; i < cals.length; i++) {
@@ -55,7 +70,7 @@ class CalDavSync {
             source: 'caldav',
           ));
       ref.read(caldavStatusProvider.notifier).state = 'Чтение «${cal.name}»…';
-      final items = await CalDavService.fetchEvents(s.config, cal.href);
+      final items = await CalDavService.fetchEvents(cfg, cal.href);
       final parsed = <CalEvent>[];
       for (final it in items) {
         parsed.addAll(CalendarStore.importIcs(it.value, id));
@@ -71,7 +86,7 @@ class CalDavSync {
       for (final e in ref.read(calEventsProvider)) {
         if (e.bookId != entry.value || !e.id.startsWith('ev_')) continue;
         try {
-          await CalDavService.putEvent(s.config, entry.key, e.id, CalendarStore.exportIcs([e]));
+          await CalDavService.putEvent(cfg, entry.key, e.id, CalendarStore.exportIcs([e]));
         } catch (err) {
           AppLog.add('caldav', 'выгрузка ${e.title}: $err');
         }

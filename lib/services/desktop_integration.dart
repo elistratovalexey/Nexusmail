@@ -103,9 +103,9 @@ Exec=$exe --search
   static Future<List<String>> _favorites() async {
     final r = await Process.run('gsettings', ['get', 'org.gnome.shell', 'favorite-apps']);
     if (r.exitCode != 0) return [];
-    return RegExp(r"'([^']+)'|\"([^\"]+)\"")
+    return RegExp(r"'([^']*)'")
         .allMatches('${r.stdout}')
-        .map((m) => m.group(1) ?? m.group(2) ?? '')
+        .map((m) => m.group(1) ?? '')
         .where((e) => e.isNotEmpty)
         .toList();
   }

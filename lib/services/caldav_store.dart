@@ -93,7 +93,12 @@ class CalDavStore {
 
   static Future<void> save(List<CalDavSource> list) async {
     final p = await SharedPreferences.getInstance();
-    await p.setString(_key, jsonEncode(list.map((e) => e.toJson()).toList()));
+    final safe = list.map((e) {
+      final m = e.toJson();
+      m['password'] = '';
+      return m;
+    }).toList();
+    await p.setString(_key, jsonEncode(safe));
   }
 
   static Future<bool> autoEnabled() async {
