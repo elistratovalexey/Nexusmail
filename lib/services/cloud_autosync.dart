@@ -7,6 +7,7 @@ import 'app_log.dart';
 import 'contacts_sync.dart';
 import 'rules_sync.dart';
 import 'signature_sync.dart';
+import '../providers/calendar_providers.dart';
 
 final cloudSyncStateProvider = StateProvider<String>((ref) => '');
 
@@ -42,6 +43,8 @@ class CloudAutoSync {
       await SignatureSync.uploadAll(cfg, accounts);
       await autoSyncContacts(ref);
       await autoSyncRules(ref);
+      await CalendarCloud.push(ref);
+      await CalendarCloud.pull(ref);
       ref.read(cloudSyncStateProvider.notifier).state =
           'Синхронизировано ${DateTime.now().hour.toString().padLeft(2, '0')}:'
           '${DateTime.now().minute.toString().padLeft(2, '0')}';

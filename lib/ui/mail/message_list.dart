@@ -9,6 +9,9 @@ import '../../providers/ui_providers.dart';
 import '../../providers/outbox_providers.dart';
 import '../../providers/progress_providers.dart';
 import '../../providers/snooze_providers.dart';
+import '../components/command_palette.dart';
+import '../../providers/sender_policy_providers.dart';
+import '../../providers/labels_providers.dart';
 import '../../providers/calendar_providers.dart';
 import '../../providers/caldav_providers.dart';
 import '../../services/mail_hub.dart';
@@ -98,10 +101,18 @@ class MessageListState extends ConsumerState<MessageList> {
         ref.read(messagesProvider.notifier).refresh();
       }
       if (mounted) ref.read(lastSyncProvider.notifier).state = DateTime.now();
+      if (ref.read(settingsProvider).screenNewSenders) {
+        await ref.read(senderPolicyProvider.notifier).screen(
+            ref.read(messagesProvider).items.map((m) => senderOf(m)?.email ?? ''));
+      }
       final beforeNew = ref.read(messagesProvider).newCount;
       await notifier.checkForNew();
       final afterNew = ref.read(messagesProvider).newCount;
-      if (afterNew > beforeNew && ref.read(settingsProvider).notifyNewMail) {
+      final vipOnly = ref.read(settingsProvider).notifyVipOnly;
+      final vipSet = ref.read(senderPolicyProvider).vip;
+      final notifyAllowed = !vipOnly ||
+          ref.read(messagesProvider).items.take(5).any((m) => vipSet.contains((senderOf(m)?.email ?? '').toLowerCase()));
+      if (afterNew > beforeNew && ref.read(settingsProvider).notifyNewMail && notifyAllowed) {
         final preview = ref.read(messagesProvider).items.take(3).map(subjectOf).join('\n');
         await DesktopNotifier.newMail(afterNew - beforeNew, preview);
       }
@@ -249,6 +260,9 @@ Future<void> _delete(List<MimeMessage> msgs, {bool confirm = false}) async {
         const PopupMenuItem(value: 'move', child: Text('Переместить в папку…')),
         const PopupMenuDivider(),
         const PopupMenuItem(value: 'snooze', child: Text('Отложить…')),
+        const PopupMenuItem(value: 'labels', child: Text('Метки…')),
+        const PopupMenuItem(value: 'vip', child: Text('VIP-отправитель')),
+        const PopupMenuItem(value: 'block', child: Text('Заблокировать отправителя')),
         const PopupMenuItem(value: 'del', child: Text('Удалить')),
       ],
     );
@@ -263,8 +277,44 @@ Future<void> _delete(List<MimeMessage> msgs, {bool confirm = false}) async {
       case 'junk': await _junk([m]); break;
       case 'move': await _move([m]); break;
       case 'snooze': await snoozeMessage(context, ref, m, folder: ref.read(selectedFolderPathProvider)); break;
+      case 'labels': await _labelSheet(m); break;
+      case 'vip':
+        await ref.read(senderPolicyProvider.notifier).vip(senderOf(m)?.email ?? '', true);
+        if (mounted) toast(context, 'Отправитель помечен как VIP');
+        break;
+      case 'block':
+        await ref.read(senderPolicyProvider.notifier).block(senderOf(m)?.email ?? '');
+        if (mounted) toast(context, 'Отправитель заблокирован');
+        break;
       case 'del': await _delete([m]); break;
     }
+  }
+
+  Future<void> _labelSheet(MimeMessage m) async {
+    final labels = ref.read(labelsProvider);
+    final key = msgKey(m);
+    await showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Consumer(builder: (ctx, r, _) {
+          final map = r.watch(labelMapProvider);
+          final mine = map[key] ?? const <String>[];
+          return ListView(shrinkWrap: true, children: [
+            const Padding(padding: EdgeInsets.all(14), child: Text('Метки письма', style: TextStyle(fontWeight: FontWeight.bold))),
+            for (final l in labels)
+              CheckboxListTile(
+                dense: true,
+                value: mine.contains(l.id),
+                activeColor: Color(l.color),
+                title: Text(l.name),
+                secondary: Container(width: 12, height: 12, decoration: BoxDecoration(color: Color(l.color), shape: BoxShape.circle)),
+                onChanged: (_) => r.read(labelMapProvider.notifier).toggle(key, l.id),
+              ),
+            const SizedBox(height: 8),
+          ]);
+        }),
+      ),
+    );
   }
 
   Map<ShortcutActivator, VoidCallback> _listKeys() {
@@ -276,6 +326,7 @@ Future<void> _delete(List<MimeMessage> msgs, {bool confirm = false}) async {
       const SingleActivator(LogicalKeyboardKey.keyA): () { final m = cur(); if (m != null) _archive([m]); },
       const SingleActivator(LogicalKeyboardKey.keyJ): () { final m = cur(); if (m != null) _junk([m]); },
       const SingleActivator(LogicalKeyboardKey.space): () => stepUnread(ref),
+      const SingleActivator(LogicalKeyboardKey.keyL): () { final m = currentMessage(ref); if (m != null) _labelSheet(m); },
       const SingleActivator(LogicalKeyboardKey.keyF): () => stepMessage(ref, 1),
       const SingleActivator(LogicalKeyboardKey.keyB): () => stepMessage(ref, -1),
       const SingleActivator(LogicalKeyboardKey.escape): () => exitSelection(ref),

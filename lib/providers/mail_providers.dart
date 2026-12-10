@@ -13,6 +13,8 @@ import '../services/mail_dates.dart';
 import '../models/account.dart';
 import '../models/cached_mail.dart';
 import 'settings_providers.dart';
+import 'labels_providers.dart';
+import 'sender_policy_providers.dart';
 import 'progress_providers.dart';
 import 'snooze_providers.dart';
 
@@ -358,6 +360,19 @@ final visibleMessagesProvider = Provider<List<MimeMessage>>((ref) {
 
   final hidden = ref.watch(hiddenKeysProvider);
   var list = hidden.isEmpty ? state.items : state.items.where((e) => !hidden.contains(msgKey(e))).toList();
+  final policy = ref.watch(senderPolicyProvider);
+  final screening = ref.watch(settingsProvider.select((e) => e.screenNewSenders));
+  list = list.where((e) {
+    final em = (senderOf(e)?.email ?? '').toLowerCase();
+    if (policy.blocked.contains(em)) return false;
+    if (screening && policy.pending.contains(em)) return false;
+    return true;
+  }).toList();
+  final labelFilter = ref.watch(labelFilterProvider);
+  if (labelFilter != null) {
+    final map = ref.watch(labelMapProvider);
+    list = list.where((e) => (map[msgKey(e)] ?? const []).contains(labelFilter)).toList();
+  }
   final snoozed = ref.watch(snoozedKeysProvider);
   if (snoozed.isNotEmpty) list = list.where((e) => !snoozed.contains(msgKey(e))).toList();
   if (ref.watch(todayOnlyProvider)) {

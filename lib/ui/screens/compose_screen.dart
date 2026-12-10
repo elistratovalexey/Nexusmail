@@ -400,6 +400,42 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen> {
 
     setState(() => _sending = true);
     try {
+      final delay = ref.read(settingsProvider).sendDelaySeconds;
+      if (delay > 0) {
+        final acc0 = _from ?? ref.read(currentAccountProvider);
+        if (acc0 == null) { _toast('Нет активного аккаунта'); return; }
+        await ref.read(outboxProvider.notifier).add(
+              accountId: acc0.id,
+              from: MailAddress(acc0.name, acc0.email),
+              to: _recipients,
+              cc: _cc.text,
+              bcc: _bcc.text,
+              subject: _subject.text,
+              body: _fullBody,
+              attachments: _files,
+              inReplyTo: widget.original?.envelope?.messageId,
+              sendAfter: DateTime.now().add(Duration(seconds: delay)),
+            );
+        await DraftAutosave.clear();
+        if (!mounted) return;
+        final messenger = ScaffoldMessenger.of(context);
+        Navigator.pop(context);
+        messenger.showSnackBar(SnackBar(
+          duration: Duration(seconds: delay),
+          content: Text('Отправка через $delay с…'),
+          action: SnackBarAction(
+            label: 'ОТМЕНИТЬ',
+            onPressed: () {
+              final list = ref.read(outboxProvider);
+              if (list.isNotEmpty) {
+                ref.read(outboxProvider.notifier).remove(list.last.id);
+                messenger.showSnackBar(const SnackBar(content: Text('Отправка отменена, письмо в исходящих')));
+              }
+            },
+          ),
+        ));
+        return;
+      }
       final acc = _from ?? ref.read(currentAccountProvider);
       await _svc().sendComposed(
         to: _recipients,

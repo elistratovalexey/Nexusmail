@@ -25,6 +25,9 @@ class AppSettings {
   final bool renderHtml;
   final String layoutMode;
   final bool trustContactsImages;
+  final int sendDelaySeconds;
+  final bool notifyVipOnly;
+  final bool screenNewSenders;
 
   const AppSettings({
     this.themeMode = ThemeMode.system,
@@ -49,6 +52,9 @@ class AppSettings {
     this.renderHtml = true,
     this.layoutMode = 'wide',
     this.trustContactsImages = true,
+    this.sendDelaySeconds = 10,
+    this.notifyVipOnly = false,
+    this.screenNewSenders = false,
   });
 
   AppSettings copyWith({
@@ -74,6 +80,9 @@ class AppSettings {
     bool? renderHtml,
     String? layoutMode,
     bool? trustContactsImages,
+    int? sendDelaySeconds,
+    bool? notifyVipOnly,
+    bool? screenNewSenders,
   }) =>
       AppSettings(
         themeMode: themeMode ?? this.themeMode,
@@ -98,6 +107,9 @@ class AppSettings {
         renderHtml: renderHtml ?? this.renderHtml,
         layoutMode: layoutMode ?? this.layoutMode,
         trustContactsImages: trustContactsImages ?? this.trustContactsImages,
+        sendDelaySeconds: sendDelaySeconds ?? this.sendDelaySeconds,
+        notifyVipOnly: notifyVipOnly ?? this.notifyVipOnly,
+        screenNewSenders: screenNewSenders ?? this.screenNewSenders,
       );
 
   Map<String, dynamic> toJson() => {
@@ -123,6 +135,9 @@ class AppSettings {
         'renderHtml': renderHtml,
         'layoutMode': layoutMode,
         'trustContactsImages': trustContactsImages,
+        'sendDelaySeconds': sendDelaySeconds,
+        'notifyVipOnly': notifyVipOnly,
+        'screenNewSenders': screenNewSenders,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> j) {
@@ -154,6 +169,9 @@ class AppSettings {
       renderHtml: (j['renderHtml'] as bool?) ?? true,
       layoutMode: (j['layoutMode'] ?? 'wide') as String,
       trustContactsImages: (j['trustContactsImages'] as bool?) ?? true,
+      sendDelaySeconds: (j['sendDelaySeconds'] as int?) ?? 10,
+      notifyVipOnly: (j['notifyVipOnly'] as bool?) ?? false,
+      screenNewSenders: (j['screenNewSenders'] as bool?) ?? false,
     );
   }
 }

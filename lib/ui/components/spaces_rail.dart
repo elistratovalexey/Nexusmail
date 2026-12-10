@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/outbox_providers.dart';
 import '../tb_theme.dart';
 import '../screens/contacts_screen.dart';
+import '../screens/screener_screen.dart';
+import '../../providers/sender_policy_providers.dart';
 import '../screens/calendar_screen.dart';
 import '../screens/outbox_screen.dart';
 import '../screens/snoozed_screen.dart';
@@ -67,6 +69,8 @@ class SpacesRail extends ConsumerWidget {
         item(Icons.inbox_outlined, 'Почта', () {
         }, active: true),
         item(Icons.calendar_month_outlined, 'Календарь', () => go(const CalendarScreen())),
+        item(Icons.person_search_outlined, 'Новые отправители', () => go(const ScreenerScreen()),
+            badge: ref.watch(senderPolicyProvider).pending.length),
         item(Icons.contacts_outlined, 'Адресная книга', () => go(const ContactsScreen())),
         item(Icons.outbox_outlined, 'Исходящие', () => go(const OutboxScreen()), badge: outbox),
         item(Icons.snooze, 'Отложенные', () => go(const SnoozedScreen())),

@@ -226,6 +226,40 @@ class CalendarStore {
     return out;
   }
 
+
+  static String encodeCloudV2({
+    required List<CalBook> books,
+    required List<CalEvent> events,
+    required List<Map<String, dynamic>> sources,
+    required Map<String, dynamic> prefs,
+  }) =>
+      jsonEncode({
+        'app': 'NexusMail',
+        'type': 'calendar',
+        'schema': 2,
+        'updatedAt': DateTime.now().toUtc().toIso8601String(),
+        'books': books.map((e) => e.toJson()).toList(),
+        'events': events.map((e) => e.toJson()).toList(),
+        'sources': sources,
+        'prefs': prefs,
+      });
+
+  static Map<String, dynamic> decodeCloudV2(String body) {
+    final j = jsonDecode(body) as Map;
+    return {
+      'books': ((j['books'] as List?) ?? const [])
+          .map((e) => CalBook.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList(),
+      'events': ((j['events'] as List?) ?? const [])
+          .map((e) => CalEvent.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList(),
+      'sources': ((j['sources'] as List?) ?? const [])
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList(),
+      'prefs': Map<String, dynamic>.from((j['prefs'] as Map?) ?? const {}),
+    };
+  }
+
   static String encodeCloud(List<CalBook> books, List<CalEvent> events) => jsonEncode({
         'app': 'NexusMail',
         'type': 'calendar',

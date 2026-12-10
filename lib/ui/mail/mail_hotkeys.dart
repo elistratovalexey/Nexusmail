@@ -8,6 +8,7 @@ import '../../providers/ui_providers.dart';
 import '../screens/compose_screen.dart';
 import '../screens/search_screen.dart';
 import '../screens/shortcuts_screen.dart';
+import '../components/command_palette.dart';
 
 MimeMessage? currentMessage(WidgetRef ref) => ref.read(selectedMessageProvider);
 
@@ -74,6 +75,7 @@ Map<ShortcutActivator, VoidCallback> globalKeys(BuildContext context, WidgetRef 
         ref.read(filterFocusProvider).requestFocus(),
     const SingleActivator(LogicalKeyboardKey.f5): () => ref.read(messagesProvider.notifier).refresh(),
     const SingleActivator(LogicalKeyboardKey.f1): () => showShortcuts(context),
+    LogicalKeySet(LogicalKeyboardKey.control, LogicalKeyboardKey.keyK): () => showCommandPalette(context, ref),
     LogicalKeySet(LogicalKeyboardKey.shift, LogicalKeyboardKey.slash): () => showShortcuts(context),
     LogicalKeySet(LogicalKeyboardKey.control, LogicalKeyboardKey.keyF): () =>
         ref.read(filterFocusProvider).requestFocus(),

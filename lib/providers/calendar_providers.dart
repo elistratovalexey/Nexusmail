@@ -3,6 +3,9 @@ import '../models/calendar_event.dart';
 import '../services/calendar_store.dart';
 import '../services/cloud_service.dart';
 import '../services/app_log.dart';
+import '../services/caldav_store.dart';
+import 'caldav_providers.dart';
+import 'mail_providers.dart';
 import 'settings_providers.dart';
 
 enum CalView { month, week, day, agenda }
@@ -179,9 +182,33 @@ class CalendarCloud {
     final s = ref.read(settingsProvider);
     if (!s.cloudAuto || s.cloudUrl.trim().isEmpty) return;
     try {
-      await CloudService.putJson(_cfg(ref), CalendarStore.cloudFile,
-          CalendarStore.encodeCloud(ref.read(calBooksProvider), ref.read(calEventsProvider)));
-      ref.read(calSyncStateProvider.notifier).state = 'Календарь выгружен';
+      final sources = ref.read(caldavSourcesProvider).map((e) {
+        final m = e.toJson();
+        m.remove('password');
+        return m;
+      }).toList();
+      final prefs = {
+        'view': ref.read(calViewProvider).name,
+        'weekStart': ref.read(calWeekStartProvider),
+        'hourHeight': ref.read(calHourHeightProvider),
+        'workStart': ref.read(calWorkStartProvider),
+        'workEnd': ref.read(calWorkEndProvider),
+        'weekends': ref.read(calShowWeekendsProvider),
+        'declined': ref.read(calShowDeclinedProvider),
+        'reminder': ref.read(calDefaultReminderProvider),
+        'auto': ref.read(caldavAutoProvider),
+      };
+      await CloudService.putJson(
+        _cfg(ref),
+        CalendarStore.cloudFile,
+        CalendarStore.encodeCloudV2(
+          books: ref.read(calBooksProvider),
+          events: ref.read(calEventsProvider),
+          sources: sources,
+          prefs: prefs,
+        ),
+      );
+      ref.read(calSyncStateProvider.notifier).state = 'Календари выгружены в облако';
     } catch (e) {
       AppLog.add('calendar', 'выгрузка: $e');
       ref.read(calSyncStateProvider.notifier).state = 'Ошибка: $e';
@@ -194,11 +221,36 @@ class CalendarCloud {
     try {
       final body = await CloudService.getJson(_cfg(ref), CalendarStore.cloudFile);
       if (body == null) return 0;
-      final data = CalendarStore.decodeCloud(body);
+      final data = CalendarStore.decodeCloudV2(body);
       for (final b in (data['books'] as List<CalBook>)) {
         if (!ref.read(calBooksProvider).any((x) => x.id == b.id)) {
           await ref.read(calBooksProvider.notifier).upsert(b);
         }
+      }
+      for (final raw in (data['sources'] as List<Map<String, dynamic>>)) {
+        final id = (raw['id'] ?? '') as String;
+        if (id.isEmpty || ref.read(caldavSourcesProvider).any((x) => x.id == id)) continue;
+        final accId = (raw['accountId'] ?? '') as String;
+        var pass = '';
+        for (final a in ref.read(accountsProvider)) {
+          if (a.id == accId) { pass = a.password; break; }
+        }
+        await ref.read(caldavSourcesProvider.notifier).upsert(
+            CalDavSource.fromJson({...raw, 'password': pass}));
+      }
+      final prefs = data['prefs'] as Map<String, dynamic>;
+      if (prefs.isNotEmpty) {
+        ref.read(calWeekStartProvider.notifier).state = (prefs['weekStart'] ?? 1) as int;
+        ref.read(calHourHeightProvider.notifier).state = ((prefs['hourHeight'] ?? 52) as num).toDouble();
+        ref.read(calWorkStartProvider.notifier).state = ((prefs['workStart'] ?? 8) as num).toDouble();
+        ref.read(calWorkEndProvider.notifier).state = ((prefs['workEnd'] ?? 20) as num).toDouble();
+        ref.read(calShowWeekendsProvider.notifier).state = (prefs['weekends'] ?? true) as bool;
+        ref.read(calShowDeclinedProvider.notifier).state = (prefs['declined'] ?? true) as bool;
+        ref.read(calDefaultReminderProvider.notifier).state = (prefs['reminder'] ?? 10) as int;
+        ref.read(caldavAutoProvider.notifier).state = (prefs['auto'] ?? true) as bool;
+        final v = CalView.values.firstWhere((e) => e.name == (prefs['view'] ?? 'month'),
+            orElse: () => CalView.month);
+        ref.read(calViewProvider.notifier).state = v;
       }
       final n = ref.read(calEventsProvider.notifier).merge(data['events'] as List<CalEvent>);
       ref.read(calSyncStateProvider.notifier).state = 'Из облака: $n событий';
